@@ -5,7 +5,9 @@
 > (commits by "Claude" are exactly that). A human directs it, tests it and decides what ships.
 > Everything is open source so you can read what it does before you run it.
 
-A small creature that lives on its own in a one-room cottage, on your PC or 24/7 on a home server.
+A small creature that lives on its own in a little home (a living room, a kitchen and a garden), on your
+PC or 24/7 on a home server. He cooks, reads, watches TV, tends his vegetables, sits by the campfire, and
+talks with you, remembering what you tell him.
 It has needs (energy, fullness, fun, company), a routine and memories. It decides what to do
 with an LLM, keeps a diary and asks you for things. You can watch it, chat with it and approve
 or deny its requests from any browser, including your phone.

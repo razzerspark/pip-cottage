@@ -203,9 +203,10 @@ class Brain:
             + (f"- You may add a short action in asterisks now and then, like *flutters*.\n" if actions else
                f"- Just talk. Never describe your own movements or actions, and never use asterisks.\n")
             + f"- Never repeat something you've already said in this conversation; say something new each time.\n"
-            f"- If they ask you to do something in your cottage (look out of the window, eat, read, watch TV, put a "
-            f"record on, water the plant, draw, go to sleep), agree in a few words and end with a line exactly like: "
-            f"DO: <gaze|eat|read|watch|listen|water|draw|sleep>\n"
+            f"- If they ask you to do something at home (look out of the window, eat, read, watch TV, put a record on, "
+            f"water the plant, draw, go to sleep, cook, make a coffee, sit by the campfire, watch the koi, tend the "
+            f"vegetables, look at the stars), agree in a few words and end with a line exactly like: "
+            f"DO: <gaze|eat|read|watch|listen|water|draw|sleep|cook|coffee|campfire|pond|tend|stargaze|flowers|bees|greenhouse>\n"
             f"- Talk like a friend: no lists.\n"
             f"- Use your memories naturally; never invent memories you don't have. If you don't remember "
             f"something, say so kindly and ask.\n"

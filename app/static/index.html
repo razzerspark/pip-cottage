@@ -13,6 +13,10 @@
   h1 { font-size:18px; margin:0 0 8px; display:flex; justify-content:space-between; align-items:baseline; }
   h1 small { color:var(--dim); font-size:12px; font-weight:normal; }
   canvas { width:100%; image-rendering:pixelated; border-radius:10px; border:2px solid var(--line); display:block; background:#000; }
+  .rooms { display:flex; gap:6px; margin-bottom:8px; align-items:center; flex-wrap:wrap; }
+  .roomtab { background:none; border:1px solid var(--line); color:var(--dim); padding:4px 10px; border-radius:6px; cursor:pointer; font:inherit; font-size:12px; }
+  .roomtab.on { background:var(--line); color:var(--text); }
+  #where { color:var(--dim); font-size:12px; margin-left:6px; }
   .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; }
   .status { margin-top:10px; display:grid; grid-template-columns: 1fr 1fr; gap:6px 14px; }
   .bar { font-size:12px; color:var(--dim); }
@@ -92,6 +96,9 @@
 <div class="wrap">
   <div>
     <h1><span><button class="menubtn" id="openmenu" title="Menu (Esc)">☰</button><span id="title">the cottage</span></span><small id="clock"></small></h1>
+    <div class="rooms"><button class="roomtab follow on" data-room="follow">Follow Pip</button>
+      <button class="roomtab" data-room="living">Living room</button><button class="roomtab" data-room="kitchen">Kitchen</button>
+      <button class="roomtab" data-room="garden">Garden</button><span id="where"></span></div>
     <canvas id="c" width="1448" height="1086"></canvas>
     <div class="card status">
       <div class="doing">mood: <b id="mood">…</b> · <span id="label">…</span></div>
@@ -138,29 +145,65 @@
 <div class="overlay" id="menu"><div class="menu" id="menubox"></div></div>
 <div class="overlay" id="setup"><div class="modal" id="setupbox"></div></div>
 <script>
-// ---------- the cottage (George's art) + Pip's sprites ----------
-const cv = document.getElementById('c'), g = cv.getContext('2d');
-let S = null, pos = null, lastChatLen = -1, tab = 'chat';
-const IMG_W = 1448, IMG_H = 1086;                   // cottage art size; the canvas uses the same space
-const TW = IMG_W / 12, FLOOR_Y = 420, RH = (1060 - 420) / 6;   // world grid (12x8, floor rows 2-7) -> art
-const tileX = tx => tx * TW + TW / 2;
-const footY = ty => FLOOR_Y + (ty - 2) * RH + RH * 0.78;
-const ART = {
-  tv: [466, 286, 113, 73], window: [610, 132, 112, 81], lantern: [652, 357], candle: [1268, 612],
-  record: [1352, 300], bowlFood: [256, 838],
-  bulbs: [[178,167],[245,191],[310,194],[387,177],[1047,165],[1111,189],[1175,196],[1239,189],[1303,165]],
-};
-const BUILT_IN = new Set(['bed','window','bookshelf','desk','food_bowl','tv','radio']);  // already painted in the art
-g.imageSmoothingEnabled = false;
-
+// ---------- Pip's home: living room, kitchen and garden (George's art) ----------
+const cv = document.getElementById('c'); let g = cv.getContext('2d');
+let S = null, lastChatLen = -1, tab = 'chat';
 const img = src => { const i = new Image(); i.src = src; return i; };
-const ROOM = img('static/cottage.webp');
 const SPR = {};
 for (const n of ['idle','curious','delighted','thinking','reading','listening_to_music','watching_tv','sleeping',
                  'walking_right_01','walking_right_02','walking_right_03','walking_right_04']) SPR[n] = img(`static/sprites/${n}.png`);
+const SPRITE_META = {"curious":{"bottom":53,"feet_x":30.7},"delighted":{"bottom":52,"feet_x":31.2},"idle":{"bottom":52,"feet_x":31.2},
+  "listening_to_music":{"bottom":49,"feet_x":33.5},"reading":{"bottom":52,"feet_x":31.1},"sleeping":{"bottom":46,"feet_x":31.1},
+  "thinking":{"bottom":52,"feet_x":30.9},"walking_right_01":{"bottom":51,"feet_x":30.9},"walking_right_02":{"bottom":52,"feet_x":29.7},
+  "walking_right_03":{"bottom":52,"feet_x":29.3},"walking_right_04":{"bottom":51,"feet_x":32.6},"watching_tv":{"bottom":55,"feet_x":33.1}};
 
-function hash(s){ let h=0; for (const ch of s) h=(h*31+ch.charCodeAt(0))|0; return Math.abs(h); }
-function hue(s, l=60){ return `hsl(${hash(s)%360} 65% ${l}%)`; }
+// Every room studied from its art: where the floor is, the footprint of every piece of furniture he must walk
+// around, where each activity happens (his FEET position), and how the rooms connect.
+const R = {
+  living: { name: 'Living room', img: img('static/cottage.webp'), w: 1448, h: 1086, scale: 2.5,
+    walk: {x1: 70, x2: 1385, y1: 490, y2: 1025},
+    zones: [{x1: 1115, x2: 1400, y1: 630, y2: 785},   // side table + book pile
+            {x1: 190, x2: 325, y1: 805, y2: 900}],    // food bowl
+    spots: { eat: {x: 360, y: 884}, watch: {x: 521, y: 612}, read: {x: 1078, y: 768}, listen: {x: 1345, y: 530},
+             gaze: {x: 700, y: 505}, water: {x: 905, y: 505}, draw: {x: 1290, y: 846}, sleep: {x: 720, y: 690} },
+    doors: { kitchen: {inside: {x: 80, y: 700}, outside: {x: -90, y: 700}},
+             garden:  {inside: {x: 720, y: 1020}, outside: {x: 720, y: 1180}} } },
+  kitchen: { name: 'Kitchen', img: img('static/kitchen.webp'), w: 1536, h: 1024, scale: 2.2,
+    walk: {x1: 75, x2: 1480, y1: 565, y2: 945},
+    zones: [{x1: 478, x2: 1042, y1: 628, y2: 858},    // dining table + both chairs
+            {x1: 1262, x2: 1500, y1: 550, y2: 772},   // glass-front cabinet
+            {x1: 195, x2: 322, y1: 852, y2: 932}],    // food bowl
+    spots: { fridge: {x: 268, y: 590}, wash: {x: 528, y: 588}, cook: {x: 922, y: 592}, coffee: {x: 1150, y: 588},
+             dine: {x: 760, y: 912}, eat: {x: 362, y: 905} },
+    doors: { living: {inside: {x: 105, y: 790}, outside: {x: -90, y: 790}} } },
+  garden: { name: 'Garden', img: img('static/garden.webp'), w: 1536, h: 1024, scale: 1.9,
+    walk: {x1: 60, x2: 1480, y1: 382, y2: 866},
+    zones: [{x1: 30, x2: 168, y1: 290, y2: 410},      // flowers + light pole, top left
+            {x1: 50, x2: 248, y1: 402, y2: 528},      // armchair + stump table
+            {x1: 248, x2: 382, y1: 440, y2: 535},     // fire pit stones (he can sit just behind it)
+            {x1: 408, x2: 528, y1: 405, y2: 505},     // log bench
+            {x1: 495, x2: 752, y1: 452, y2: 602},     // bush + rocks
+            {x1: 570, x2: 882, y1: 290, y2: 404},     // flower bed under the cottage window
+            {x1: 985, x2: 1215, y1: 290, y2: 408},    // planter + barrels
+            {x1: 1210, x2: 1480, y1: 90, y2: 408},    // greenhouse (he stands at its door)
+            {x1: 55, x2: 378, y1: 552, y2: 885},      // pond (west) + waterfall rocks
+            {x1: 378, x2: 645, y1: 698, y2: 885},     // pond (south); the dock above it is walkable
+            {x1: 545, x2: 640, y1: 590, y2: 700},     // cattails + lantern post by the dock
+            {x1: 952, x2: 1328, y1: 452, y2: 692},    // raised vegetable beds + lanterns
+            {x1: 1348, x2: 1495, y1: 405, y2: 652},   // sunflower bed
+            {x1: 1338, x2: 1458, y1: 638, y2: 798},   // beehive
+            {x1: 1222, x2: 1338, y1: 706, y2: 795},   // white flowers
+            {x1: 945, x2: 1495, y1: 782, y2: 885},    // shrubs + lavender along the fence
+            {x1: 636, x2: 708, y1: 688, y2: 885},     // arch, left post
+            {x1: 832, x2: 898, y1: 688, y2: 885}],    // arch, right post
+    nav: [{x: 395, y: 398}, {x: 395, y: 546}, {x: 330, y: 400}, {x: 540, y: 425}],   // the gap between fire pit and bench
+    spots: { campfire: {x: 316, y: 432}, pond: {x: 462, y: 652}, tend: {x: 1140, y: 716}, flowers: {x: 726, y: 420},
+             bees: {x: 1180, y: 742}, greenhouse: {x: 1322, y: 418}, stargaze: {x: 800, y: 560} },
+    doors: { living: {inside: {x: 930, y: 400}, outside: {x: 930, y: 384}, fade: true} } },
+};
+const NEXT = (from, to) => from === to ? to : (from === 'living' ? to : 'living');   // the living room is the hub
+let view = null, follow = true;   // which room is on screen; follows Pip unless you pick one
+
 function wxKind(){
   const c = S.weather ? S.weather.code : 0;
   if (c >= 95) return 'storm'; if (c >= 71 && c <= 77) return 'snow';
@@ -168,13 +211,26 @@ function wxKind(){
 }
 const isNight = () => S.time.hour >= 20 || S.time.hour < 7;
 const isDusk = () => S.time.hour >= 18 && S.time.hour < 20;
-
-// gifted things (toys, lamps, decorations, extra plants) drawn in a 16x16 grid scaled to fit the art
-const GP = 6;
-function px(tx, ty, x, y, w, h, col){
-  g.fillStyle = col;
-  g.fillRect(tileX(tx) - 8*GP + x*GP, footY(ty) - 16*GP + y*GP, w*GP, h*GP);
+function hash(s){ let h=0; for (const ch of s) h=(h*31+ch.charCodeAt(0))|0; return Math.abs(h); }
+function hue(s, l=60){ return `hsl(${hash(s)%360} 65% ${l}%)`; }
+function glow(x, y, r, col, op='lighter'){
+  if (r <= 0) return;
+  g.save(); g.globalCompositeOperation = op;
+  const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(x - r, y - r, r*2, r*2); g.restore();
 }
+// living-room art reference points (tv screen, window glass, bulbs...)
+const ART = {
+  tv: [466, 286, 113, 73], window: [610, 132, 112, 81], lantern: [652, 357], candle: [1268, 612],
+  record: [1352, 300], bowlFood: [256, 838],
+  bulbs: [[178,167],[245,191],[310,194],[387,177],[1047,165],[1111,189],[1175,196],[1239,189],[1303,165]],
+};
+const BUILT_IN = new Set(['bed','window','bookshelf','desk','food_bowl','tv','radio']);
+const TW = 1448 / 12, FLOOR_Y = 420, RH = (1060 - 420) / 6;      // living-room grid, for gifts
+const tileX = tx => tx * TW + TW / 2;
+const footY = ty => FLOOR_Y + (ty - 2) * RH + RH * 0.78;
+const GP = 6;
+function px(tx, ty, x, y, w, h, col){ g.fillStyle = col; g.fillRect(tileX(tx) - 8*GP + x*GP, footY(ty) - 16*GP + y*GP, w*GP, h*GP); }
 function drawGift(o){
   const x = o.x, y = o.y;
   switch(o.kind){
@@ -223,71 +279,87 @@ function drawTV(t){
   glow(x + w/2, y + h/2, 120, 'rgba(140,170,255,.18)');
 }
 
-// ---------- where Pip really goes in George's cottage (art coordinates, feet position) ----------
-const SPRITE_META = {"curious":{"bottom":53,"feet_x":30.7},"delighted":{"bottom":52,"feet_x":31.2},"idle":{"bottom":52,"feet_x":31.2},
-  "listening_to_music":{"bottom":49,"feet_x":33.5},"reading":{"bottom":52,"feet_x":31.1},"sleeping":{"bottom":46,"feet_x":31.1},
-  "thinking":{"bottom":52,"feet_x":30.9},"walking_right_01":{"bottom":51,"feet_x":30.9},"walking_right_02":{"bottom":52,"feet_x":29.7},
-  "walking_right_03":{"bottom":52,"feet_x":29.3},"walking_right_04":{"bottom":51,"feet_x":32.6},"watching_tv":{"bottom":55,"feet_x":33.1}};
-const SCALE = 2.5;                                   // 64px art -> 160px in the cottage
-const SPOTS = {                                      // where each activity happens, studied from the art
-  eat:    {x: 360, y: 884},    // beside the food bowl, not on it
-  watch:  {x: 521, y: 612},    // on the rug, in front of the TV
-  read:   {x: 1078, y: 768},   // curled up by the book pile next to the side table
-  listen: {x: 1345, y: 530},   // under the record player shelf
-  gaze:   {x: 700, y: 505},    // below the window
-  water:  {x: 905, y: 505},    // by the plant on the shelf
-  draw:   {x: 1290, y: 846},   // in front of the side table (candle and mug)
-  sleep:  {x: 720, y: 690},    // snuggled on the soft rug with a blanket
-};
-const WALK = {x1: 70, x2: 1385, y1: 490, y2: 1025};   // floor Pip can stand on
-const ZONES = [                                       // painted furniture he must walk around
-  {x1: 1115, x2: 1400, y1: 630, y2: 785},             // side table + book pile
-  {x1: 190, x2: 325, y1: 805, y2: 900},               // food bowl
-];
-const inZone = (p, pad=0) => ZONES.find(z => p.x > z.x1-pad && p.x < z.x2+pad && p.y > z.y1-pad && p.y < z.y2+pad);
-function clampWalk(p){
-  const q = {x: Math.min(WALK.x2, Math.max(WALK.x1, p.x)), y: Math.min(WALK.y2, Math.max(WALK.y1, p.y))};
-  const z = inZone(q, 10);
-  if (z){ // push out of the nearest edge
-    const opts = [{x: z.x1-20, y: q.y}, {x: z.x2+20, y: q.y}, {x: q.x, y: z.y1-20}, {x: q.x, y: z.y2+20}]
-      .filter(o => o.x >= WALK.x1 && o.x <= WALK.x2 && o.y >= WALK.y1 && o.y <= WALK.y2);
-    opts.sort((a,b) => Math.hypot(a.x-q.x,a.y-q.y) - Math.hypot(b.x-q.x,b.y-q.y));
-    return opts[0] || q;
-  }
-  return q;
+
+// ---------- walking: around furniture, through doors, between rooms ----------
+const inZone = (room, p, pad=0) => R[room].zones.find(z => p.x > z.x1-pad && p.x < z.x2+pad && p.y > z.y1-pad && p.y < z.y2+pad);
+function clampWalk(room, p){
+  const W = R[room].walk, q = {x: Math.min(W.x2, Math.max(W.x1, p.x)), y: Math.min(W.y2, Math.max(W.y1, p.y))};
+  const z = inZone(room, q, 10);
+  if (!z) return q;
+  const opts = [{x: z.x1-22, y: q.y}, {x: z.x2+22, y: q.y}, {x: q.x, y: z.y1-22}, {x: q.x, y: z.y2+22}]
+    .filter(o => o.x >= W.x1 && o.x <= W.x2 && o.y >= W.y1 && o.y <= W.y2 && !inZone(room, o, 4));
+  opts.sort((a,b) => Math.hypot(a.x-q.x,a.y-q.y) - Math.hypot(b.x-q.x,b.y-q.y));
+  return opts[0] || q;
 }
-const blocked = (a, b) => { for (let i = 1; i < 20; i++){ const t = i/20; if (inZone({x: a.x+(b.x-a.x)*t, y: a.y+(b.y-a.y)*t})) return true; } return false; };
-function route(from, to){
-  if (!blocked(from, to)) return [to];
-  let best = null;
-  for (const z of ZONES){
-    for (const c of [{x:z.x1-30,y:z.y1-30},{x:z.x2+30,y:z.y1-30},{x:z.x1-30,y:z.y2+30},{x:z.x2+30,y:z.y2+30}]){
-      const w = clampWalk(c);
-      if (blocked(from, w) || blocked(w, to)) continue;
-      const len = Math.hypot(w.x-from.x, w.y-from.y) + Math.hypot(to.x-w.x, to.y-w.y);
-      if (!best || len < best.len) best = {len, path: [w, to]};
+const blocked = (room, a, b) => { for (let i = 1; i < 24; i++){ const t = i/24; if (inZone(room, {x: a.x+(b.x-a.x)*t, y: a.y+(b.y-a.y)*t})) return true; } return false; };
+function route(room, from, to){
+  if (!blocked(room, from, to)) return [to];
+  // corners of every footprint (pushed clear of all furniture) as waypoints; shortest path through them
+  const W = R[room].walk;
+  const nodes = [...(R[room].nav || [])];
+  for (const z of R[room].zones) for (const c of [{x:z.x1-26,y:z.y1-26},{x:z.x2+26,y:z.y1-26},{x:z.x1-26,y:z.y2+26},{x:z.x2+26,y:z.y2+26}])
+    if (c.x >= W.x1 - 30 && c.x <= W.x2 + 30 && c.y >= W.y1 - 40 && c.y <= W.y2 + 40 && !inZone(room, c, 4)) nodes.push(c);
+  const pts = [from, ...nodes, to], n = pts.length, dist = Array(n).fill(Infinity), prev = Array(n).fill(-1), done = Array(n).fill(false);
+  dist[0] = 0;
+  for (let k = 0; k < n; k++){
+    let u = -1; for (let i = 0; i < n; i++) if (!done[i] && (u < 0 || dist[i] < dist[u])) u = i;
+    if (u < 0 || dist[u] === Infinity) break; done[u] = true;
+    for (let v = 0; v < n; v++) if (!done[v] && !blocked(room, pts[u], pts[v])){
+      const d = dist[u] + Math.hypot(pts[u].x-pts[v].x, pts[u].y-pts[v].y);
+      if (d < dist[v]){ dist[v] = d; prev[v] = u; }
     }
   }
-  return best ? best.path : [to];
+  if (dist[n-1] === Infinity) return [to];
+  const path = []; for (let v = n-1; v > 0; v = prev[v]) path.unshift(pts[v]);
+  return path;
 }
-function targetFor(c){
-  if (c.action && SPOTS[c.action]) return SPOTS[c.action];
-  if (c.obj && ['play','admire'].includes(c.action)){
+function targetFor(c, room){
+  const r = R[room];
+  if (c.action && r.spots[c.action] && c.room === room) return r.spots[c.action];
+  if (room === 'living' && c.obj && ['play','admire'].includes(c.action)){
     const o = S.objects.find(o => o.id === c.obj);
-    if (o) return clampWalk({x: tileX(o.x) + 95, y: footY(o.y) + 10});
+    if (o) return clampWalk(room, {x: tileX(o.x) + 95, y: footY(o.y) + 10});
   }
-  return clampWalk({x: tileX(c.x), y: footY(c.y)});   // wandering / chatting / thinking: grid -> room
+  const sd = c.seed ?? 0.5;                                    // wandering / chatting: a clear spot picked from the server's seed
+  const frac = v => v - Math.floor(v);
+  for (let k = 0; k < 40; k++){
+    const p = {x: r.walk.x1 + frac(sd * 9301 + k * 0.618) * (r.walk.x2 - r.walk.x1),
+               y: r.walk.y1 + frac(sd * 7919 + k * 0.381) * (r.walk.y2 - r.walk.y1)};
+    if (!inZone(room, p, 14)) return p;
+  }
+  return clampWalk(room, {x: (r.walk.x1 + r.walk.x2) / 2, y: (r.walk.y1 + r.walk.y2) / 2});
 }
 
-const walker = {x: null, y: null, path: [], goal: null, face: 1, moving: false, dist: 0, last: 0};
+const walker = {room: null, x: null, y: null, path: [], goal: null, leg: null, face: 1, moving: false, dist: 0, last: 0, fade: 1};
 function stepWalker(c, t){
-  const goal = targetFor(c);
-  if (walker.x === null){ Object.assign(walker, goal); walker.last = t; }
-  if (!walker.goal || Math.hypot(goal.x - walker.goal.x, goal.y - walker.goal.y) > 4){
-    walker.goal = goal; walker.path = route({x: walker.x, y: walker.y}, goal);
-  }
+  const want = c.room || 'living';
+  if (walker.room === null){ walker.room = want; Object.assign(walker, targetFor(c, want)); walker.last = t; }
   const dt = Math.min(0.1, (t - walker.last) / 1000); walker.last = t;
-  const speed = 190;                                   // art px per second: an unhurried waddle
+  let goal, leg;
+  if (walker.room !== want){
+    const next = NEXT(walker.room, want), door = R[walker.room].doors[next];
+    if (walker.leg === 'leaving:' + next){
+      goal = door.outside; leg = walker.leg;
+      if (!walker.path.length && Math.hypot(walker.x - door.outside.x, walker.y - door.outside.y) < 4){
+        const back = R[next].doors[walker.room];               // arrive in the next room through its door
+        walker.room = next; walker.x = back.outside.x; walker.y = back.outside.y;
+        walker.fade = back.fade ? 0 : 1; walker.goal = null; walker.leg = null; walker.path = [];
+        return stepWalker(c, t);
+      }
+    } else {
+      goal = door.inside; leg = 'to-door:' + next;
+      if (walker.leg === leg && !walker.path.length && Math.hypot(walker.x - goal.x, walker.y - goal.y) < 4){
+        leg = 'leaving:' + next; goal = door.outside;           // through the door / off the edge
+      }
+    }
+  } else {
+    goal = targetFor(c, want); leg = 'spot';
+  }
+  if (walker.leg !== leg || !walker.goal || Math.hypot(goal.x - walker.goal.x, goal.y - walker.goal.y) > 4){
+    walker.goal = goal; walker.leg = leg;
+    walker.path = leg.startsWith('leaving') ? [goal] : route(walker.room, {x: walker.x, y: walker.y}, goal);
+  }
+  const speed = 210;
   walker.moving = false;
   if (walker.path.length){
     const p = walker.path[0], dx = p.x - walker.x, dy = p.y - walker.y, d = Math.hypot(dx, dy);
@@ -298,47 +370,49 @@ function stepWalker(c, t){
       if (Math.abs(dx) > 2) walker.face = dx > 0 ? 1 : -1;
     }
   }
+  // fading in through the garden door / out of it
+  const door = R[walker.room].doors[NEXT(walker.room, want)];
+  const nearFadeDoor = door && door.fade && walker.leg && walker.leg.startsWith('leaving');
+  walker.fade = nearFadeDoor ? Math.max(0, walker.fade - dt * 4) : Math.min(1, walker.fade + dt * 3);
 }
 
 function spriteName(c, t){
-  const asleep = c.action === 'sleep' && c.phase === 'do';
-  if (walker.moving) return 'walking_right_0' + (1 + Math.floor(walker.dist / 26) % 4);   // steps match distance
-  const arrived = !walker.path.length, doing = c.phase === 'do' && arrived;
+  const asleep = c.action === 'sleep' && c.phase === 'do' && walker.room === c.room && !walker.path.length;
+  if (walker.moving) return 'walking_right_0' + (1 + Math.floor(walker.dist / 26) % 4);
+  const arrived = !walker.path.length && walker.room === c.room, doing = c.phase === 'do' && arrived;
   const recent = Date.now()/1000 - (c.thought_at || 0);
   if (asleep) return 'sleeping';
-  if (c.phase === 'ponder' || c.action === 'think' || (doing && c.action === 'draw')) return 'thinking';
+  if (c.phase === 'ponder' || c.action === 'think' || (doing && ['draw','greenhouse'].includes(c.action))) return 'thinking';
   if (doing && c.action === 'read') return 'reading';
-  if (doing && c.action === 'watch') return 'watching_tv';
+  if (doing && ['watch','campfire','stargaze'].includes(c.action)) return 'watching_tv';
   if (doing && c.action === 'listen') return 'listening_to_music';
-  if ((doing && c.action === 'play') || (recent < 4 && /!/.test(c.thought || '')) || (c.mood === 'delighted' && (t/1000 % 14) < 1.5)) return 'delighted';
-  if (['chat','gaze','admire','water'].includes(c.action) && (doing || c.action === 'chat')) return 'curious';
+  if ((doing && ['play','dine'].includes(c.action)) || (recent < 4 && /!/.test(c.thought || '')) || (c.mood === 'delighted' && (t/1000 % 14) < 1.5)) return 'delighted';
+  if (doing && ['gaze','admire','water','pond','bees','flowers','tend','fridge','coffee','cook','wash'].includes(c.action)) return 'curious';
+  if (c.action === 'chat') return 'curious';
   return 'idle';
 }
+const doingHere = (c, a) => c.action === a && c.phase === 'do' && walker.room === c.room && !walker.path.length;
 
 function drawSpriteFor(c, t){
-  stepWalker(c, t);
   const name = spriteName(c, t), s = SPR[name], m = SPRITE_META[name];
-  if (!s || !s.complete) return null;
-  const asleep = name === 'sleeping';
-  const eating = c.action === 'eat' && c.phase === 'do' && !walker.path.length;
-  const breathe = walker.moving ? 0 : eating ? Math.round(Math.max(0, Math.sin(t/170)) * 7)        // peck, peck
+  if (!s || !s.complete || walker.room !== view) return null;
+  const SC = R[view].scale, asleep = name === 'sleeping';
+  const busyHands = ['eat','dine','tend','wash','cook'].some(a => doingHere(c, a));
+  const bob = walker.moving ? 0 : busyHands ? Math.round(Math.max(0, Math.sin(t/170)) * 6)    // pecking / busy
     : (asleep ? Math.sin(t/900) * 1.5 : Math.round(Math.sin(t/650) * 1.2));
   const fx = walker.x, fy = walker.y;
-  // soft contact shadow exactly under the feet
-  g.fillStyle = 'rgba(45,22,10,.28)'; g.beginPath(); g.ellipse(fx, fy - 2, asleep ? 52 : 36, asleep ? 9 : 8, 0, 0, 7); g.fill();
-  g.save();
-  g.translate(fx, fy - m.bottom * SCALE + breathe);
-  const flip = walker.moving && walker.face < 0;
-  if (flip) g.scale(-1, 1);
-  g.drawImage(s, -m.feet_x * SCALE, 0, 64 * SCALE, 64 * SCALE);
+  g.save(); g.globalAlpha = walker.fade;
+  g.fillStyle = 'rgba(45,22,10,.28)'; g.beginPath(); g.ellipse(fx, fy - 2, (asleep ? 21 : 14.5) * SC, (asleep ? 3.6 : 3.2) * SC, 0, 0, 7); g.fill();
+  g.translate(fx, fy - m.bottom * SC + bob);
+  if (walker.moving && walker.face < 0) g.scale(-1, 1);
+  g.drawImage(s, -m.feet_x * SC, 0, 64 * SC, 64 * SC);
   g.restore();
-  const top = fy - (m.bottom - 8) * SCALE;
+  const top = fy - (m.bottom - 8) * SC;
   if (asleep){ g.fillStyle = '#dfe6ff'; g.font = 'bold 30px monospace'; const k = (t/700) % 3;
-    g.globalAlpha = 1 - (k%1)*.6; g.fillText('z', fx + 50 + k*10, fy - 90 - k*16); g.globalAlpha = 1; }
-  if (c.phase === 'ponder'){ g.fillStyle = '#fff'; g.font = 'bold 30px monospace'; g.fillText('...', fx + 40, top + 10); }
+    g.globalAlpha = 1 - (k%1)*.6; g.fillText('z', fx + 20 * SC + k*10, fy - 36 * SC - k*16); g.globalAlpha = 1; }
+  if (c.phase === 'ponder'){ g.fillStyle = '#fff'; g.font = 'bold 30px monospace'; g.fillText('...', fx + 16 * SC, top + 10); }
   return {cx: fx, top, asleep};
 }
-
 function bubble(text, cx, top, alpha){
   g.save(); g.globalAlpha = alpha; g.font = '36px ui-monospace, Consolas, monospace';
   const maxW = 620, words = text.split(' '), lines = []; let line = '';
@@ -346,7 +420,7 @@ function bubble(text, cx, top, alpha){
   if (line) lines.push(line);
   const shown = lines.slice(0, 4); if (lines.length > 4) shown[3] = shown[3].replace(/\s*\S*$/, '') + '…';
   const lh = 44, bw = Math.min(maxW, Math.max(...shown.map(l=>g.measureText(l).width))) + 30, bh = shown.length*lh + 22;
-  let bx = Math.max(8, Math.min(IMG_W - bw - 8, cx - bw/2)), by = top - bh - 14;
+  let bx = Math.max(8, Math.min(cv.width - bw - 8, cx - bw/2)), by = top - bh - 14;
   if (by < 8) by = top + 150;
   g.fillStyle = 'rgba(255,250,238,.96)'; g.strokeStyle = '#5a3a26'; g.lineWidth = 4;
   g.beginPath(); g.roundRect(bx, by, bw, bh, 14); g.fill(); g.stroke();
@@ -366,7 +440,7 @@ const candleFlicker = t => {                          // a breathing flame that 
 };
 function drawFurniture(t){
   const c = S.creature, asleep = c.action === 'sleep' && c.phase === 'do', night = isNight();
-  const doing = a => c.action === a && c.phase === 'do' && !walker.path.length;
+  const doing = a => doingHere(c, a);
   // fairy lights: twinkle by day, glow by night, off when Pip's asleep
   if (!(night && asleep)) ART.bulbs.forEach(([bx, by], i) => {
     const k = twinkle(i, t);
@@ -430,14 +504,14 @@ function reactLighting(t){
       g.moveTo(x, y + hh); g.lineTo(x + w, y + hh); g.lineTo(x + w + 170, 760); g.lineTo(x - 60, 760); g.closePath(); g.fill();
       g.restore();
     }
-    if (h >= 7 && h < 9){ g.fillStyle = 'rgba(255,170,90,.08)'; g.fillRect(0, 0, IMG_W, IMG_H); }   // golden morning
-    if (wet){ g.fillStyle = 'rgba(30,45,80,.16)'; g.fillRect(0, 0, IMG_W, IMG_H); }                    // grey, rainy day
-    if (isDusk()){ g.fillStyle = 'rgba(200,100,40,.12)'; g.fillRect(0, 0, IMG_W, IMG_H); }
+    if (h >= 7 && h < 9){ g.fillStyle = 'rgba(255,170,90,.08)'; g.fillRect(0, 0, cv.width, cv.height); }   // golden morning
+    if (wet){ g.fillStyle = 'rgba(30,45,80,.16)'; g.fillRect(0, 0, cv.width, cv.height); }                    // grey, rainy day
+    if (isDusk()){ g.fillStyle = 'rgba(200,100,40,.12)'; g.fillRect(0, 0, cv.width, cv.height); }
     if (watching) glow(ART.tv[0] + ART.tv[2]/2, 520, 200, 'rgba(140,170,255,.10)');
     return;
   }
   // night: dark room; Pip turns the fairy lights off when he goes to bed
-  g.fillStyle = asleep ? 'rgba(10,8,34,.64)' : 'rgba(14,10,40,.5)'; g.fillRect(0, 0, IMG_W, IMG_H);
+  g.fillStyle = asleep ? 'rgba(10,8,34,.64)' : 'rgba(14,10,40,.5)'; g.fillRect(0, 0, cv.width, cv.height);
   if (!asleep) ART.bulbs.forEach(([bx, by], i) => { const k = twinkle(i, t);
     glow(bx, by, 50 * (0.8 + k * .3), `rgba(255,214,130,${.5 * k})`);
     g.fillStyle = `rgba(255,248,210,${.35 + .55 * k})`; g.beginPath(); g.arc(bx, by + 4, 4, 0, 7); g.fill(); });
@@ -448,32 +522,150 @@ function reactLighting(t){
   if (watching){                                          // the TV lights up his corner
     const flick = .8 + Math.random() * .3;
     glow(ART.tv[0] + ART.tv[2]/2, ART.tv[1] + ART.tv[3]/2, 230 * flick, 'rgba(140,170,255,.30)');
-    glow(SPOTS.watch.x, SPOTS.watch.y - 60, 160 * flick, 'rgba(120,150,255,.16)');
+    glow(R.living.spots.watch.x, R.living.spots.watch.y - 60, 160 * flick, 'rgba(120,150,255,.16)');
   }
-  if (c.action === 'read' && c.phase === 'do') glow(SPOTS.read.x, SPOTS.read.y - 70, 130 * fl, 'rgba(255,190,110,.18)');
+  if (c.action === 'read' && c.phase === 'do') glow(R.living.spots.read.x, R.living.spots.read.y - 70, 130 * fl, 'rgba(255,190,110,.18)');
 }
 
-function frame(t){
-  if (S && ROOM.complete){
-    g.clearRect(0, 0, IMG_W, IMG_H);
-    g.drawImage(ROOM, 0, 0, IMG_W, IMG_H);
-    drawWindow(t);
-    if (S.food <= 0){ const [bx, by] = ART.bowlFood; g.fillStyle = '#5068a8'; g.beginPath(); g.ellipse(bx, by, 30, 9, 0, 0, 7); g.fill(); }
-    drawTV(t);
-    drawFurniture(t);
-    const gifts = S.objects.filter(o => !BUILT_IN.has(o.kind) && !(o.kind === 'plant' && o.name === 'Little fern'));
-    const wy = walker.y === null ? footY(S.creature.y) : walker.y;   // things behind Pip first, in front after
-    gifts.filter(o => footY(o.y) <= wy).forEach(drawGift);
-    const pip = drawSpriteFor(S.creature, t);
-    gifts.filter(o => footY(o.y) > wy).forEach(drawGift);
-    if (S.creature.action === 'listen' && S.creature.phase === 'do'){
-      const [rx, ry] = ART.record, ph = (t/900) % 1; g.fillStyle = '#f2c14e'; g.font = 'bold 38px monospace';
-      g.globalAlpha = 1 - ph; g.fillText('♪', rx - 20 + Math.sin(ph*6)*12, ry - ph*70);
-      g.globalAlpha = 1 - ((ph+.5)%1); g.fillText('♫', rx + 25 + Math.sin(ph*5)*10, ry - ((ph+.5)%1)*70); g.globalAlpha = 1;
+
+// ---------- kitchen: things that simmer, steam, glow and drip ----------
+const steam = (x, y, t, n=3, rise=50, a=.28, speed=2400) => { for (let i = 0; i < n; i++){
+  const life = ((t / speed) + i / n) % 1, sx = x + Math.sin(life * 7 + i * 2) * (4 + life * 7), sy = y - life * rise;
+  g.fillStyle = `rgba(255,255,255,${a * (1 - life)})`; g.beginPath(); g.arc(sx, sy, 3 + life * 6, 0, 7); g.fill(); } };
+const flick = (t, k=0) => 0.85 + Math.sin(t/(210+k*37)) * .08 + Math.sin(t/(71+k*13)) * .05;
+function roomLight(t, lights, windowRect){
+  const night = isNight(), k = wxKind(), wet = ['rain','storm','fog','snow'].includes(k), h = S.time.hour;
+  if (!night){
+    if (windowRect && h >= 8 && h < 17 && !wet){
+      const [x, y, w, hh] = windowRect;
+      g.save(); g.globalCompositeOperation = 'lighter';
+      const grd = g.createLinearGradient(0, y + hh, 0, y + hh + 480);
+      grd.addColorStop(0, 'rgba(255,230,170,.16)'); grd.addColorStop(1, 'rgba(255,230,170,0)');
+      g.fillStyle = grd; g.beginPath(); g.moveTo(x, y + hh); g.lineTo(x + w, y + hh); g.lineTo(x + w + 160, y + hh + 480); g.lineTo(x - 60, y + hh + 480); g.closePath(); g.fill();
+      g.restore();
     }
-    reactLighting(t);
-    const c = S.creature, age = Date.now()/1000 - (c.thought_at||0);
-    if (pip && c.thought && age < 25 && !pip.asleep) bubble(c.thought, pip.cx, pip.top, Math.min(1, (25-age)/4));
+    if (h >= 7 && h < 9){ g.fillStyle = 'rgba(255,170,90,.08)'; g.fillRect(0, 0, cv.width, cv.height); }
+    if (wet){ g.fillStyle = 'rgba(30,45,80,.16)'; g.fillRect(0, 0, cv.width, cv.height); }
+    if (isDusk()){ g.fillStyle = 'rgba(200,100,40,.12)'; g.fillRect(0, 0, cv.width, cv.height); }
+    lights.forEach(([x, y, r, col], i) => glow(x, y, r * .45 * flick(t, i), col));
+    return;
+  }
+  g.fillStyle = 'rgba(14,10,40,.5)'; g.fillRect(0, 0, cv.width, cv.height);
+  lights.forEach(([x, y, r, col], i) => glow(x, y, r * flick(t, i), col));
+}
+function nightWindow(rect){
+  if (!isNight()) return;
+  const [x, y, w, h] = rect; g.fillStyle = 'rgba(20,26,58,.92)'; g.fillRect(x, y, w, h);
+  g.fillStyle = '#fff'; for (const [sx, sy] of [[.2,.25],[.7,.2],[.45,.6],[.85,.7],[.1,.8]]) g.fillRect(x+sx*w, y+sy*h, 3, 3);
+}
+function drawKitchen(t, c){
+  nightWindow([662, 140, 116, 104]);
+  const cooking = doingHere(c, 'cook');                  // the pot always simmers; cooking turns the burner up
+  steam(955, 338, t, cooking ? 6 : 3, cooking ? 80 : 50, cooking ? .4 : .24, cooking ? 1500 : 2600);
+  if (cooking){ glow(905, 392, 40 * flick(t), 'rgba(255,120,40,.5)'); g.fillStyle = 'rgba(255,255,255,.7)';
+    for (let i = 0; i < 3; i++){ const b = ((t/400) + i/3) % 1; g.beginPath(); g.arc(940 + i*14, 352 - b*6, 2 + b*2, 0, 7); g.fill(); } }
+  if (doingHere(c, 'coffee')){ steam(1157, 362, t, 4, 40, .35, 1600); g.fillStyle = (t/500)%1 < .5 ? '#7bc47f' : '#3f6b42'; g.fillRect(1168, 322, 6, 6); }
+  if (doingHere(c, 'wash')){ const d = (t/60) % 30; g.fillStyle = 'rgba(160,210,255,.85)'; g.fillRect(541, 366 + d, 4, 10);
+    for (let i = 0; i < 4; i++){ const b = ((t/700) + i/4) % 1; g.strokeStyle = `rgba(255,255,255,${.8 - b*.6})`; g.lineWidth = 2; g.beginPath(); g.arc(500 + i*22, 400 - b*14, 4 + b*3, 0, 7); g.stroke(); } }
+  if (doingHere(c, 'fridge')) glow(265, 430, 110, 'rgba(210,235,255,.35)');
+  if (S.food <= 0){ g.fillStyle = '#2b5fc4'; g.beginPath(); g.ellipse(258, 880, 30, 8, 0, 0, 7); g.fill(); }
+  if (doingHere(c, 'dine')) steam(735, 640, t, 3, 40, .3, 2000);
+}
+function lightKitchen(t){
+  roomLight(t, [[424, 153, 120, 'rgba(255,190,100,.45)'], [1076, 153, 120, 'rgba(255,190,100,.45)'],
+                [798, 655, 140, 'rgba(255,190,110,.45)'], [928, 282, 150, 'rgba(255,200,120,.35)']], [662, 140, 116, 104]);
+}
+
+// ---------- garden: fire, water, fish, bees, smoke, fireflies ----------
+const G_BULBS = [[154,383],[179,365],[214,373],[252,375],[291,372],[334,363]];
+const G_LANTERNS = [[615,243],[837,240],[1021,245],[1030,503],[1012,665],[525,620],[624,878],[914,872]];
+const outsideDry = () => !['rain','storm','snow'].includes(wxKind());
+function drawGarden(t, c){
+  const night = isNight();
+  for (let i = 0; i < 7; i++){ const yy = 592 + ((t / 9 + i * 13) % 74); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(208 + (i * 7) % 42, yy, 2, 8); }  // waterfall
+  for (let i = 0; i < 2; i++){ const r = ((t / 900) + i / 2) % 1; g.strokeStyle = `rgba(255,255,255,${.5 * (1 - r)})`; g.lineWidth = 2; g.beginPath(); g.ellipse(232, 682, 14 + r * 40, 4 + r * 10, 0, 0, 7); g.stroke(); }
+  const a = t / 5200, kx = 300 + Math.cos(a) * 170, ky = 770 + Math.sin(a) * 45, dir = -Math.sin(a) > 0 ? 1 : -1;   // a koi gliding about
+  g.save(); g.translate(kx, ky); g.scale(dir, 1);
+  g.fillStyle = 'rgba(240,120,40,.95)'; g.beginPath(); g.ellipse(0, 0, 14, 6, 0, 0, 7); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.9)'; g.fillRect(-4, -3, 6, 4);
+  g.fillStyle = 'rgba(240,120,40,.95)'; g.beginPath(); g.moveTo(-13, 0); g.lineTo(-22, -6 + Math.sin(t/120) * 2); g.lineTo(-22, 6 + Math.sin(t/120) * 2); g.closePath(); g.fill();
+  g.restore();
+  for (let i = 0; i < 5; i++){ const life = ((t / 4200) + i / 5) % 1;                   // chimney smoke
+    g.fillStyle = `rgba(200,200,210,${.35 * (1 - life)})`; g.beginPath(); g.arc(1132 - life * 40 + Math.sin(life * 6 + i) * 8, 38 - life * 60, 8 + life * 14, 0, 7); g.fill(); }
+  if (!night && outsideDry()){
+    for (let i = 0; i < 4; i++){ const b = t / (600 + i * 90) + i * 2, bx = 1398 + Math.cos(b) * (30 + i * 6), by = 700 + Math.sin(b * 1.7) * (20 + i * 4);
+      g.fillStyle = '#ffd23f'; g.fillRect(bx, by, 5, 4); g.fillStyle = '#2b2118'; g.fillRect(bx + 2, by, 1, 4); }       // bees
+    const bt = t / 900, bx = 735 + Math.cos(bt) * 60, by = 350 + Math.sin(bt * 2) * 20, fl = Math.abs(Math.sin(t / 90)) * 6 + 2;   // butterfly
+    g.fillStyle = '#f6a6e0'; g.fillRect(bx - fl, by - 3, fl, 6); g.fillRect(bx + 2, by - 3, fl, 6); g.fillStyle = '#3a2618'; g.fillRect(bx, by - 3, 2, 7);
+  }
+}
+function drawCampfire(t){                               // drawn after Pip: he sits on the far side of the fire
+  const fx = 320, fy = 492;
+  for (let i = 0; i < 5; i++){
+    const ph = t / (140 + i * 23) + i, h = (34 + Math.sin(ph) * 10 + Math.random() * 6) * (i === 2 ? 1.3 : 1), w = 9 + (i % 2) * 3;
+    const x = fx - 26 + i * 13 + Math.sin(ph * 1.3) * 3;
+    const grd = g.createLinearGradient(0, fy, 0, fy - h); grd.addColorStop(0, 'rgba(255,120,30,.9)'); grd.addColorStop(.6, 'rgba(255,190,60,.85)'); grd.addColorStop(1, 'rgba(255,240,180,0)');
+    g.fillStyle = grd; g.beginPath(); g.moveTo(x - w, fy); g.quadraticCurveTo(x - w * .6, fy - h * .5, x + Math.sin(ph) * 4, fy - h); g.quadraticCurveTo(x + w * .6, fy - h * .5, x + w, fy); g.closePath(); g.fill();
+  }
+  for (let i = 0; i < 6; i++){ const life = ((t / 1300) + i / 6) % 1;
+    g.fillStyle = `rgba(255,200,90,${1 - life})`; g.fillRect(fx - 20 + ((i * 17) % 40) + Math.sin(life * 9 + i) * 8, fy - 40 - life * 110, 3, 3); }
+}
+function lightGarden(t){
+  const night = isNight(), k = wxKind();
+  if (['rain','storm'].includes(k)){ g.fillStyle = 'rgba(170,200,255,.55)'; for (let i = 0; i < 90; i++) g.fillRect((i * 173 + t / 3) % 1536, (i * 89 + t * .9) % 1024, 2, 12); }
+  if (k === 'snow'){ g.fillStyle = 'rgba(255,255,255,.85)'; for (let i = 0; i < 80; i++) g.fillRect((i * 173 + Math.sin(t / 900 + i) * 20 + 1536) % 1536, (i * 89 + t * .12) % 1024, 4, 4); }
+  if (night){ g.fillStyle = 'rgba(10,14,40,.55)'; g.fillRect(0, 0, cv.width, cv.height);
+    for (let i = 0; i < 14; i++){ const f = t / (1400 + i * 97) + i * 3, x = 120 + ((i * 211) % 1300) + Math.sin(f) * 40, y = 420 + ((i * 137) % 400) + Math.cos(f * 1.3) * 25;
+      const on = (Math.sin(t / (500 + i * 40) + i) + 1) / 2; glow(x, y, 14, `rgba(220,255,120,${.7 * on})`); } }   // fireflies
+  else if (['rain','storm'].includes(k)){ g.fillStyle = 'rgba(30,45,80,.2)'; g.fillRect(0, 0, cv.width, cv.height); }
+  else if (isDusk()){ g.fillStyle = 'rgba(200,100,40,.1)'; g.fillRect(0, 0, cv.width, cv.height); }
+  const kk = night ? 1 : .4;
+  glow(322, 470, (night ? 220 : 110) * flick(t), `rgba(255,150,60,${.45 * kk + .1})`);
+  G_BULBS.forEach(([x, y], i) => glow(x, y, 30 * (0.7 + .3 * Math.sin(t / (600 + i * 120) + i)), `rgba(255,220,140,${.5 * kk})`));
+  G_LANTERNS.forEach(([x, y], i) => glow(x, y, 70 * flick(t, i), `rgba(255,190,100,${.45 * kk})`));
+  if (night){ glow(733, 242, 90, 'rgba(255,200,120,.35)'); glow(1340, 300, 200, 'rgba(255,200,120,.25)'); }
+}
+
+function setView(room){
+  if (view === room) return;
+  view = room; cv.width = R[room].w; cv.height = R[room].h; g = cv.getContext('2d'); g.imageSmoothingEnabled = false;
+  document.querySelectorAll('.roomtab:not(.follow)').forEach(b => b.classList.toggle('on', !follow && b.dataset.room === room));
+}
+function frame(t){
+  if (S){
+    const c = S.creature;
+    stepWalker(c, t);
+    setView(follow ? walker.room : view || walker.room);
+    const r = R[view];
+    if (r.img.complete){
+      g.clearRect(0, 0, cv.width, cv.height);
+      g.drawImage(r.img, 0, 0, r.w, r.h);
+      let pip = null;
+      if (view === 'living'){
+        drawWindow(t);
+        if (S.food <= 0){ const [bx, by] = ART.bowlFood; g.fillStyle = '#5068a8'; g.beginPath(); g.ellipse(bx, by, 30, 9, 0, 0, 7); g.fill(); }
+        drawTV(t); drawFurniture(t);
+        const gifts = S.objects.filter(o => !BUILT_IN.has(o.kind) && !(o.kind === 'plant' && o.name === 'Little fern'));
+        const wy = walker.room === 'living' ? walker.y : 0;
+        gifts.filter(o => footY(o.y) <= wy).forEach(drawGift);
+        pip = drawSpriteFor(c, t);
+        gifts.filter(o => footY(o.y) > wy).forEach(drawGift);
+        if (doingHere(c, 'listen')){
+          const [rx, ry] = ART.record, ph = (t/900) % 1; g.fillStyle = '#f2c14e'; g.font = 'bold 38px monospace';
+          g.globalAlpha = 1 - ph; g.fillText('♪', rx - 20 + Math.sin(ph*6)*12, ry - ph*70);
+          g.globalAlpha = 1 - ((ph+.5)%1); g.fillText('♫', rx + 25 + Math.sin(ph*5)*10, ry - ((ph+.5)%1)*70); g.globalAlpha = 1;
+        }
+        reactLighting(t);
+      } else if (view === 'kitchen'){
+        drawKitchen(t, c); pip = drawSpriteFor(c, t); lightKitchen(t);
+      } else {
+        drawGarden(t, c); pip = drawSpriteFor(c, t); drawCampfire(t); lightGarden(t);
+      }
+      const age = Date.now()/1000 - (c.thought_at||0);
+      if (pip && c.thought && age < 25 && !pip.asleep) bubble(c.thought, pip.cx, pip.top, Math.min(1, (25-age)/4) * walker.fade);
+      const where = document.getElementById('where');
+      if (where) where.textContent = walker.room === view ? '' : `${S.name} is in the ${R[walker.room].name.toLowerCase()}`;
+    }
   }
   requestAnimationFrame(frame);
 }
@@ -621,6 +813,11 @@ function confirmRemove(){
   rmArmed = false; return true;
 }
 
+document.querySelectorAll('.roomtab').forEach(b => b.onclick = () => {
+  follow = b.dataset.room === 'follow';
+  document.querySelector('.roomtab.follow').classList.toggle('on', follow);
+  view = null; if (!follow) setView(b.dataset.room);
+});
 // ---------- main menu & settings ----------
 const menuEl = document.getElementById('menu'), menuBox = document.getElementById('menubox');
 let menuView = 'main', setTab = 'display', SET = null, menuShownOnce = false;

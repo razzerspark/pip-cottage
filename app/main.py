@@ -344,9 +344,17 @@ async def chat(body: ChatIn):
     if do:  # "go look out of the window" -> he actually goes
         kinds = {"gaze": "window", "eat": "food_bowl", "read": "bookshelf", "watch": "tv", "listen": "radio",
                  "water": "plant", "draw": "desk", "sleep": "bed"}
-        objs = world.objs(kinds[do]) if do in kinds else []
-        if objs and not (do == "eat" and world.food() <= 0):
-            world.start(f"{do}:{objs[0]['id']}", reply)
+        from .world import ACTIONS
+        if do in kinds:
+            objs = world.objs(kinds[do])
+            if objs and not (do == "eat" and world.food() <= 0):
+                world.start(f"{do}:{objs[0]['id']}", reply)
+        elif do in ACTIONS and not ACTIONS[do]["kinds"]:
+            if world.available(do):
+                world.start(do, reply)
+            else:
+                world.say("hmm, not right now. " + ("it's too wet outside!" if world.wet() and ACTIONS[do].get("room") == "garden"
+                                                   else "maybe later?"))
     if want and len(world.pending()) < 4:
         r = world.add_request(want.get("kind", "decoration"), want.get("item"), reply)
         await discord(f"🐾 **{CFG.CREATURE_NAME}** has a request: *\"{r['message']}\"*\nWants: **{r['item']}**")
