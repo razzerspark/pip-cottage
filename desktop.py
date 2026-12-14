@@ -135,7 +135,18 @@ class Desktop:
         return True
 
 
+def close_early_splash(*_):
+    """The exe shows a small splash while Windows unpacks it; close it once Pip's window is up."""
+    try:
+        import pyi_splash  # only exists inside the packaged exe
+        pyi_splash.close()
+    except Exception:
+        pass
+
+
 def main():
+    if "--background" in sys.argv:
+        close_early_splash()
     port = free_port()
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_config=None, log_level="warning"))
     t = threading.Thread(target=server.run, daemon=True)
@@ -157,11 +168,13 @@ def main():
                                           js_api=ui)
         ui._fs = bool(p.get("fullscreen"))
         ui._window.events.closing += ui.on_closing
+        ui._window.events.loaded += close_early_splash
         if p.get("tray") or background:
             ui.start_tray()
         webview.start()
     except Exception as e:
         print("couldn't open a window, using the browser instead:", e)
+        close_early_splash()
         webbrowser.open(url)
         try:
             while t.is_alive():

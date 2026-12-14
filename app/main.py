@@ -16,7 +16,7 @@ from .brain import Brain
 from .engine import Engine
 from . import updater, winsys
 from .config import CFG
-from . import intent, library, lookup as web
+from . import intent, library, lookup as web, ollama_help
 from .memory import ChatLog, Notes, Store
 from .world import GRANTABLE, World
 
@@ -297,7 +297,8 @@ async def index():
 async def state():
     s = world.public()
     s["brain"] = {"enabled": CFG.LLM_ENABLED and brain.connected, "status": brain.status,
-                  "error": brain.last_error, "model": brain.model_name, "source": brain.source}
+                  "error": brain.last_error, "model": brain.model_name, "source": brain.source,
+                  "friendly": friendly(brain.last_error) if brain.status == "error" else ""}
     s["setup"] = engine.public() if engine else None
     s["about"] = {"data_dir": str(CFG.DATA_DIR), "desktop": CFG.DESKTOP,
                   "weather": (engine.prefs.get("weather", False) if engine else CFG.WEATHER != "off")}
@@ -344,6 +345,7 @@ async def chat(body: ChatIn):
     world.s["chat"].append({"t": now, "who": "owner", "text": text})
     chatlog.append("owner", text)
     prefs = load_prefs()
+    t_reply = time.time()
     reply, want = await brain.chat(mood_line(prefs["chatterbox"]), memory_for(text, history, now), history, text, asleep,
                                    chatty=prefs["chatterbox"], can_lookup=prefs["web_lookup"],
                                    actions=prefs["describe_actions"], doing=doing)
@@ -357,6 +359,8 @@ async def chat(body: ChatIn):
                                        text + " (say something new, don't repeat yourself)", asleep,
                                        chatty=prefs["chatterbox"], can_lookup=prefs["web_lookup"],
                                        actions=prefs["describe_actions"], doing=doing)
+    if brain.connected and brain.status == "ok":
+        last_reply.update(secs=round(time.time() - t_reply, 1), t=time.time())
     do = None if asked_reply else getattr(brain, "last_do", None)
     if asked_reply and not brain.connected:
         reply = asked_reply
@@ -624,6 +628,103 @@ async def use_ollama():
     engine.save_prefs(brain="ollama")
     await engine.boot(brain)
     return {"ok": True}
+
+
+last_reply = {"secs": None, "t": 0}
+
+
+def friendly(err):
+    """Turn a technical brain error into something a person can act on."""
+    e = (err or "").lower()
+    if not e:
+        return ""
+    if "connect" in e or "refused" in e or "no brain connected" in e:
+        return f"{CFG.CREATURE_NAME} can't reach his brain. If you use Ollama, check it's open (look for the llama icon by the clock)."
+    if "timeout" in e:
+        return (f"{CFG.CREATURE_NAME}'s brain is taking too long to answer. On an older PC, try a smaller brain "
+                f"(Settings → Brain & weather → Choose a different brain).")
+    if "404" in e or "not found" in e:
+        return "The brain model can't be found. Choose a brain again in Settings → Brain & weather."
+    if "memory" in e or "oom" in e:
+        return "The brain ran out of memory. Try a smaller brain in Settings → Brain & weather."
+    return f"Something went wrong with {CFG.CREATURE_NAME}'s brain. Details: {err[:160]}"
+
+
+@app.get("/api/ollama")
+async def ollama_status():
+    return await ollama_help.status(engine.hardware if engine else None)
+
+
+@app.post("/api/ollama/start")
+async def ollama_start():
+    if not ollama_help.start_app():
+        raise HTTPException(404, "Ollama isn't installed on this PC")
+    return {"ok": True}
+
+
+class PullIn(BaseModel):
+    model: str
+
+
+@app.post("/api/ollama/pull")
+async def ollama_pull(body: PullIn):
+    """Download a model through Ollama. Only the suggested models can be asked for from here."""
+    if body.model not in [m for _, m, _ in ollama_help.SUGGEST]:
+        raise HTTPException(400, "that model isn't one of the suggestions")
+    if await ollama_help.models() is None:
+        raise HTTPException(400, "Ollama isn't running")
+
+    async def switch():
+        if engine:
+            engine.stop()
+            engine.save_prefs(brain="ollama")
+            await engine.boot(brain)
+        brain.use("http://localhost:11434/v1", body.model, source="Ollama on this PC")
+        world.remember("felt my thoughts get a little clearer today.")
+
+    if not ollama_help.start_pull(body.model, switch):
+        raise HTTPException(409, "already downloading")
+    return {"ok": True}
+
+
+@app.get("/api/check")
+async def check_setup():
+    """The 'Check my setup' panel: what's working, and a fix for anything that isn't."""
+    out = []
+    b = brain
+    if not (CFG.LLM_ENABLED and b.connected):
+        out.append({"ok": "warn", "what": "Brain", "says": f"No brain yet: {CFG.CREATURE_NAME} lives on instincts and can't talk.",
+                    "fix": "Choose a brain in Settings → Brain & weather."})
+    elif b.status == "error":
+        out.append({"ok": "bad", "what": "Brain", "says": friendly(b.last_error), "fix": ""})
+    else:
+        src = getattr(b, "source", "") or "a brain server"
+        model = b.model_name or ""
+        speed = last_reply["secs"]
+        out.append({"ok": "good", "what": "Brain", "says": f"Working: {src}{' · ' + model if model and model != 'auto' else ''}"
+                    + (f". Last reply took {speed} s." if speed is not None else "."),
+                    "fix": "Replies over 20 s? A smaller brain will feel snappier." if speed and speed > 20 else ""})
+    if engine and engine.prefs.get("brain") == "builtin":
+        gpu = engine.prefs.get("engine", "vulkan") == "vulkan"
+        out.append({"ok": "good" if gpu else "warn", "what": "Graphics card",
+                    "says": "Pip's brain is using your graphics card." if gpu else "Pip's brain is running on the processor, so replies are slower.",
+                    "fix": "" if gpu else "That's normal on PCs without a separate graphics card."})
+    try:
+        t = CFG.DATA_DIR / ".write-test"
+        t.write_text("ok", encoding="utf-8")
+        t.unlink()
+        out.append({"ok": "good", "what": "Saving", "says": f"{CFG.CREATURE_NAME}'s memories save and back up properly.", "fix": ""})
+    except Exception as e:
+        out.append({"ok": "bad", "what": "Saving", "says": f"Can't save to {CFG.DATA_DIR}.", "fix": f"Check that folder isn't read-only. ({e})"})
+    if engine:
+        o = await ollama_help.status(engine.hardware)
+        if o["running"]:
+            out.append({"ok": "good", "what": "Ollama", "says": f"Running, with {len(o['models'])} model(s).", "fix": ""})
+        elif o["installed"]:
+            out.append({"ok": "warn", "what": "Ollama", "says": "Installed, but not running.", "fix": "Open Ollama from the Start menu (optional)."})
+        else:
+            out.append({"ok": "info", "what": "Ollama", "says": "Not installed. That's fine; it's optional.", "fix": ""})
+    return {"checks": out}
 
 
 @app.post("/api/brain/change")

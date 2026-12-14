@@ -39,7 +39,7 @@
   .msg.creature { align-self:flex-start; background:#33402f; }
   form { display:flex; gap:6px; margin-top:8px; }
   input, select { flex:1; background:#151120; border:1px solid var(--line); color:var(--text); padding:7px 9px; border-radius:6px; font:inherit; min-width:0; }
-  button.go { background:var(--acc); color:#221; border:0; border-radius:6px; padding:7px 12px; cursor:pointer; font:inherit; font-weight:bold; }
+  button.go, a.go { background:var(--acc); color:#221; border:0; border-radius:6px; padding:7px 12px; cursor:pointer; font:inherit; font-weight:bold; }
   .req { border:1px solid var(--line); border-radius:8px; padding:8px; margin-bottom:8px; }
   .req .item { color:var(--acc); }
   .req .st { font-size:12px; color:var(--dim); }
@@ -63,6 +63,13 @@
   .opt small { color:var(--dim); display:block; }
   .tag { background:var(--good); color:#122; font-size:11px; border-radius:6px; padding:0 6px; margin-left:6px; }
   .modal a, .pane a { color:var(--acc); }
+  .choice { border:1px solid var(--line); border-radius:10px; padding:10px 14px; margin:10px 0; background:rgba(255,255,255,.02); }
+  .choice h3 { margin:2px 0 6px; font-size:15px; } .choice h3 .tag { vertical-align:middle; }
+  .tag.best { background:#7aa7e0; }
+  .btnlink { display:inline-block; text-decoration:none; }
+  .checks { list-style:none; padding:0; margin:8px 0; } .checks li { padding:6px 0; border-bottom:1px solid var(--line); }
+  .checks small { display:block; color:var(--dim); }
+  .help h3 { margin:16px 0 4px; } .help p, .help li { color:var(--dim); } .help b { color:var(--text); }
   .bigbar { height:12px; background:#151120; border-radius:6px; overflow:hidden; margin:10px 0 4px; }
   .bigbar span { display:block; height:100%; width:0; background:var(--acc); transition:width .5s; }
   .row { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
@@ -93,9 +100,31 @@
   .switch.off-limits { opacity:.4; cursor:not-allowed; }
   textarea.soul { width:100%; min-height:220px; background:#151120; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px; font:12px/1.45 ui-monospace, Consolas, monospace; }
   .notes { white-space:pre-wrap; background:#151120; border-radius:6px; padding:8px; color:var(--dim); max-height:200px; overflow:auto; }
+  /* splash: the hills art, letterboxed over a blurred copy of itself so nothing is cropped */
+  #splash { position:fixed; inset:0; z-index:50; background:#0e0b14; overflow:hidden; transition:opacity .7s; }
+  #splash.gone { opacity:0; pointer-events:none; }
+  #splash .blur { position:absolute; inset:-40px; background:#2a3b2a center/cover no-repeat; filter:blur(28px) brightness(.55); }
+  #splash .art { position:absolute; inset:0; background:center/contain no-repeat; image-rendering:auto; }
+  #splash .shade-t { position:absolute; left:0; right:0; top:0; height:34%; background:linear-gradient(rgba(10,8,20,.72), rgba(10,8,20,0)); }
+  #splash .shade-b { position:absolute; left:0; right:0; bottom:0; height:26%; background:linear-gradient(rgba(10,8,20,0), rgba(10,8,20,.78)); }
+  #splash .title { position:absolute; top:5%; width:100%; text-align:center; color:#fff4d6; font:bold clamp(34px,6vw,76px)/1 ui-monospace, Consolas, monospace;
+                   letter-spacing:2px; text-shadow:0 4px 0 #6b3a1e, 0 0 24px rgba(0,0,0,.6); }
+  #splash .credit { position:absolute; top:calc(5% + clamp(44px,7.4vw,94px)); width:100%; text-align:center; color:#f3e3c0; font-size:clamp(12px,1.4vw,16px);
+                    text-shadow:0 2px 6px rgba(0,0,0,.8); }
+  #splash .bottom { position:absolute; left:50%; bottom:4%; transform:translateX(-50%); width:min(460px,70vw); text-align:center; }
+  #splash .bob { width:96px; height:96px; image-rendering:pixelated; display:block; margin:0 auto 4px; background:none; border:0; border-radius:0; }
+  #splash .bar { height:10px; border-radius:6px; background:rgba(0,0,0,.45); border:2px solid #f3e3c0; overflow:hidden; }
+  #splash .bar span { display:block; height:100%; width:0; background:#f2c14e; transition:width .4s; }
+  #splash .bar.wait span { width:30% !important; animation:slide 1.2s ease-in-out infinite alternate; }
+  @keyframes slide { from { margin-left:0 } to { margin-left:70% } }
+  #splash .msg { color:#f3e3c0; font-size:13px; margin-top:8px; text-shadow:0 2px 6px rgba(0,0,0,.8); min-height:1.2em; }
 </style>
 </head>
 <body>
+<div id="splash"><div class="blur"></div><div class="art"></div><div class="shade-t"></div><div class="shade-b"></div>
+  <div class="title">Pip's Cottage</div>
+  <div class="credit">by razzerspark · built with Claude</div>
+  <div class="bottom"><canvas class="bob" width="64" height="64"></canvas><div class="bar"><span></span></div><div class="msg">Opening the cottage…</div></div></div>
 <div class="wrap">
   <div>
     <h1><span><button class="menubtn" id="openmenu" title="Menu (Esc)">☰</button><button class="menubtn" id="mute" title="Sound on: click or press M to mute">🔊</button><span id="title">the cottage</span></span><small id="clock"></small></h1>
@@ -154,11 +183,13 @@ let S = null, lastChatLen = -1, tab = 'chat';
 const img = src => { const i = new Image(); i.src = src; return i; };
 const SPR = {};
 for (const n of ['idle','curious','delighted','thinking','reading','listening_to_music','watching_tv','sleeping',
-                 'walking_right_01','walking_right_02','walking_right_03','walking_right_04']) SPR[n] = img(`static/sprites/${n}.png`);
+                 'walking_right_01','walking_right_02','walking_right_03','walking_right_04',
+                 'pip_eating','pip_watering','pip_drawing','pip_reading_letter','pip_raking','pip_holding_mug']) SPR[n] = img(`static/sprites/${n}.png`);
 const SPRITE_META = {"curious":{"bottom":53,"feet_x":30.7},"delighted":{"bottom":52,"feet_x":31.2},"idle":{"bottom":52,"feet_x":31.2},
   "listening_to_music":{"bottom":49,"feet_x":33.5},"reading":{"bottom":52,"feet_x":31.1},"sleeping":{"bottom":46,"feet_x":31.1},
   "thinking":{"bottom":52,"feet_x":30.9},"walking_right_01":{"bottom":51,"feet_x":30.9},"walking_right_02":{"bottom":52,"feet_x":29.7},
   "walking_right_03":{"bottom":52,"feet_x":29.3},"walking_right_04":{"bottom":51,"feet_x":32.6},"watching_tv":{"bottom":55,"feet_x":33.1}};
+for (const n of ['pip_eating','pip_watering','pip_drawing','pip_reading_letter','pip_raking','pip_holding_mug']) SPRITE_META[n] = {bottom: 52, feet_x: 31.2};
 
 // Every room studied from its art: where the floor is, the footprint of every piece of furniture he must walk
 // around, where each activity happens (his FEET position), and how the rooms connect.
@@ -388,12 +419,16 @@ function spriteName(c, t){
   const arrived = !walker.path.length && walker.room === c.room, doing = c.phase === 'do' && arrived;
   const recent = Date.now()/1000 - (c.thought_at || 0);
   if (asleep) return 'sleeping';
-  if (c.phase === 'ponder' || c.action === 'think' || (doing && ['draw','greenhouse'].includes(c.action))) return 'thinking';
+  if (doing && ['eat','dine'].includes(c.action)) return 'pip_eating';
+  if (doing && ['water','tend'].includes(c.action)) return 'pip_watering';
+  if (doing && c.action === 'draw') return 'pip_drawing';
+  if (doing && c.action === 'coffee') return 'pip_holding_mug';
+  if (c.phase === 'ponder' || c.action === 'think' || (doing && c.action === 'greenhouse')) return 'thinking';
   if (doing && c.action === 'read') return 'reading';
   if (doing && ['watch','campfire','stargaze'].includes(c.action)) return 'watching_tv';
   if (doing && c.action === 'listen') return 'listening_to_music';
-  if ((doing && ['play','dine'].includes(c.action)) || (recent < 4 && /!/.test(c.thought || '')) || (c.mood === 'delighted' && (t/1000 % 14) < 1.5)) return 'delighted';
-  if (doing && ['gaze','admire','water','pond','bees','flowers','tend','fridge','coffee','cook','wash'].includes(c.action)) return 'curious';
+  if ((doing && c.action === 'play') || (recent < 4 && /!/.test(c.thought || '')) || (c.mood === 'delighted' && (t/1000 % 14) < 1.5)) return 'delighted';
+  if (doing && ['gaze','admire','pond','bees','flowers','fridge','cook','wash'].includes(c.action)) return 'curious';
   if (c.action === 'chat') return 'curious';
   return 'idle';
 }
@@ -403,7 +438,7 @@ function drawSpriteFor(c, t){
   const name = spriteName(c, t), s = SPR[name], m = SPRITE_META[name];
   if (!s || !s.complete || walker.room !== view) return null;
   const SC = R[view].scale, asleep = name === 'sleeping';
-  const busyHands = ['eat','dine','tend','wash','cook'].some(a => doingHere(c, a));
+  const busyHands = ['eat','dine','wash','cook'].some(a => doingHere(c, a));
   const bob = walker.moving ? 0 : busyHands ? Math.round(Math.max(0, Math.sin(t/170)) * 6)    // pecking / busy
     : (asleep ? Math.sin(t/900) * 1.5 : Math.round(Math.sin(t/650) * 1.2));
   const fx = walker.x, fy = walker.y;
@@ -414,6 +449,9 @@ function drawSpriteFor(c, t){
   g.drawImage(s, -m.feet_x * SC, 0, 64 * SC, 64 * SC);
   g.restore();
   const top = fy - (m.bottom - 8) * SC;
+  if (name === 'pip_holding_mug'){                       // steam from his cocoa, drawn here so it moves
+    for (let i = 0; i < 3; i++){ const life = ((t / 1400) + i / 3) % 1, sx = fx + (-3 + i * 3) * SC + Math.sin(life * 6 + i) * 4;
+      g.fillStyle = `rgba(255,255,255,${.5 * (1 - life)})`; g.beginPath(); g.arc(sx, fy - 17 * SC - life * 40, 4 + life * 5, 0, 7); g.fill(); } }
   if (asleep){ g.fillStyle = '#dfe6ff'; g.font = 'bold 30px monospace'; const k = (t/700) % 3;
     g.globalAlpha = 1 - (k%1)*.6; g.fillText('z', fx + 20 * SC + k*10, fy - 36 * SC - k*16); g.globalAlpha = 1; }
   if (c.phase === 'ponder'){ g.fillStyle = '#fff'; g.font = 'bold 30px monospace'; g.fillText('...', fx + 16 * SC, top + 10); }
@@ -697,7 +735,7 @@ function render(){
   const b = S.brain, be = document.getElementById('brain');
   be.className = 'brain' + (b.status==='error' ? ' err' : '');
   be.textContent = !b.enabled ? 'brain: off (simple instincts only)' :
-    b.status==='error' ? `brain: can't reach ${b.model}. ${b.error}` : `brain: ${b.source && b.source.startsWith('http') ? b.model : (b.source||b.model)} · ${b.status}`;
+    b.status==='error' ? `brain: ${b.friendly || b.error}` : `brain: ${b.source && b.source.startsWith('http') ? b.model : (b.source||b.model)} · ${b.status}`;
   be.textContent += S.version ? `  ·  code: ${S.version}` : '';
 
   const chatKey = S.chat.length + S.name + S.chat.map(m => m.lookup ? m.lookup.status : '').join('');
@@ -766,30 +804,38 @@ function renderSetup(){
       Nothing you say to ${esc(S.name)} leaves your computer.</p>
     <p>This PC: ${gpuText}${hw.ram_gb ? `, ${hw.ram_gb} GB memory` : ''}.</p>
     ${st.error ? `<p class="honest">Last attempt failed: ${esc(st.error)}</p>` : ''}
-    ${opts}
-    <label class="opt"><input type="radio" name="tier" value="">
-      <span><b>No brain for now</b><small>${esc(S.name)} lives on simple instincts and can't talk. Nothing is downloaded. You can add a brain later from the About tab.</small></span></label>
-    <p>A brain also needs the free <b>llama.cpp</b> engine (${MB(st.engine.bytes.vulkan)} for graphics cards, ${MB(st.engine.bytes.cpu)} otherwise),
-      build ${esc(st.engine.build)} from <a href="https://github.com/${esc(st.engine.repo)}" target="_blank">github.com/${esc(st.engine.repo)}</a>.
-      Files are saved in <code>${esc(st.folder)}</code> and every one is checked against the fingerprint its source publishes.</p>
     <label class="opt"><input type="checkbox" id="wx">
       <span><b>Show the real weather outside ${esc(S.name)}'s window</b>
       <small>Looks up a rough location (about 10 km) from your internet connection using geojs.io, then the weather from open-meteo.com. The location is never saved or shown.</small></span></label>
-    <div class="row"><button class="go" id="setupgo">Download and wake ${esc(S.name)}</button></div>`;
-  const go = document.getElementById('setupgo');
-  box.querySelectorAll('input[name=tier]').forEach(r => r.onchange = () => {
-    go.textContent = r.value ? `Download and wake ${S.name}` : `Start with instincts only`; });
+    <div class="choice"><h3>1. Let ${esc(S.name)} download his own brain <span class="tag">easiest</span></h3>
+    <p style="margin:0 0 4px">One click, nothing else to install. Pick a size (the tagged one suits this PC):</p>
+    ${opts}
+    <details><summary style="cursor:pointer;color:var(--dim)">What gets downloaded?</summary><p>A brain also needs the free <b>llama.cpp</b> engine (${MB(st.engine.bytes.vulkan)} for graphics cards, ${MB(st.engine.bytes.cpu)} otherwise),
+      build ${esc(st.engine.build)} from <a href="https://github.com/${esc(st.engine.repo)}" target="_blank">github.com/${esc(st.engine.repo)}</a>.
+      Files are saved in <code>${esc(st.folder)}</code> and every one is checked against the fingerprint its source publishes.</p></details>
+    <div class="row"><button class="go" id="setupgo">Download and wake ${esc(S.name)}</button></div></div>
+    <div class="choice"><h3>2. Use Ollama <span class="tag best">best replies</span></h3>
+    <div id="ollama-setup" class="ollama-panel"><p>Checking for Ollama…</p></div></div>
+    <div class="choice"><h3>3. No brain for now</h3>
+    <p style="margin:0 0 6px">${esc(S.name)} still lives his life, but can't really talk. Nothing is downloaded. You can add a brain any time in Settings.</p>
+    <div class="row"><button class="ghost" id="setupnone">Start with instincts only</button></div></div>`;
+  const go = document.getElementById('setupgo'), wx = () => document.getElementById('wx').checked;
   go.onclick = async () => {
     const tier = (box.querySelector('input[name=tier]:checked')||{}).value || '';
     go.disabled = true; setupDrawn = '';
-    await post('api/setup', {tier, weather: document.getElementById('wx').checked});
+    await post('api/setup', {tier, weather: wx()});
   };
+  document.getElementById('setupnone').onclick = async () => { setupDrawn = ''; await post('api/setup', {tier: '', weather: wx()}); };
+  window.OLLAMA_CHOSEN = async () => { await post('api/settings', {weather: wx()}); setupDrawn = ''; };
+  refreshOllama();
 }
 
 function renderAbout(target='p-about'){
   const a = S.about || {}, st = S.setup, b = S.brain;
   const brainLine = !b.enabled ? 'none: simple instincts only' : `${esc(b.source || '')}${b.model ? ` (${esc(b.model)})` : ''}`;
   document.getElementById(target).innerHTML = `
+    <h3>Credits</h3>
+    <p><b>Pip's Cottage</b> by <b>razzerspark</b>. Built with <b>Claude</b> (Anthropic). Art designed by razzerspark, with help from AI image tools.</p>
     <h3>Made with AI</h3>
     <p>${esc(S.name)} is an AI character, and this app was built with <b>Claude</b>, Anthropic's AI, which wrote most of the code.
       It's free and open source: <a href="https://github.com/razzerspark/pip-cottage" target="_blank">github.com/razzerspark/pip-cottage</a>.</p>
@@ -864,9 +910,31 @@ function drawMenu(){
         <button class="primary" onclick="closeMenu()">Continue</button>
         <button onclick="openMenu('settings')">Settings</button>
         <button onclick="openMenu('updates')">Updates${upd && upd.check && upd.check.available ? ' <span class="badge">new</span>' : ''}</button>
+        <button onclick="openMenu('help')">Help</button>
         <button onclick="openMenu('about')">About &amp; privacy</button>
         ${desk() ? `<button onclick="quitApp()">Quit</button>` : ''}
       </div>`;
+    return;
+  }
+  if (menuView === 'help'){
+    const a = S.about || {};
+    menuBox.innerHTML = `<h2>Help</h2><div class="help">
+      <h3>Something not working?</h3><div id="checkbox-h"><div class="row"><button class="go" onclick="runChecks('checkbox-h')">Check my setup</button></div></div>
+      <h3>"Windows protected your PC"</h3>
+      <p>Windows shows this for apps that aren't code-signed (signing costs money every year). Click <b>More info</b>, then <b>Run anyway</b>.
+        Every release is built in public on GitHub, and you can check the download's fingerprint there.</p>
+      <h3>Which brain should I use?</h3>
+      <ul><li><b>${esc(S.name)}'s own brain</b>: easiest. One download, nothing else to install.</li>
+        <li><b>Ollama</b>: the best replies. A free app from <a href="https://ollama.com/download" target="_blank">ollama.com</a>; ${esc(S.name)} can download a model through it for you.</li>
+        <li><b>No brain</b>: ${esc(S.name)} still lives his life, but can't talk.</li></ul>
+      <p>Change it any time: Settings → Brain &amp; weather.</p>
+      <h3>Asking ${esc(S.name)} to do things</h3>
+      <p>Type things like <b>"go to the garden"</b>, <b>"make a coffee"</b> or <b>"come here"</b>, or just <b>click</b> something in a room
+        (the stove, the TV, the pond) and he'll go and do it. <b>Call ${esc(S.name)} here</b> appears when you're looking at a room he isn't in.</p>
+      <h3>Sound</h3><p>The 🔊 button by the menu, or press <b>M</b>, mutes everything. Volume is in Settings → Sound.</p>
+      <h3>Keys</h3><p><b>Esc</b> menu · <b>F11</b> fullscreen · <b>M</b> mute.</p>
+      <h3>Where ${esc(S.name)}'s files are</h3><p><code>${esc(a.data_dir || '')}</code>: his memories, chats and backups. Everything stays on this ${a.desktop ? 'PC' : 'server'}.</p>
+      </div>${back}`;
     return;
   }
   if (menuView === 'about'){
@@ -898,7 +966,7 @@ function drawMenu(){
     <p style="color:var(--dim);margin:0 0 6px">This is what ${esc(S.name)} reads to know who it is. Change it however you like.</p>
     <textarea class="soul" id="s-soul">${esc(SET.soul)}</textarea>
     <div class="row"><button class="go" id="s-soulsave">Save personality</button><button class="ghost" id="s-soulreset">Reset to default</button></div>`;
-  if (setTab === 'brain') {
+  if (setTab === 'brain') { setTimeout(refreshOllama, 0);
     const b = S.brain;
     body = `
     <div class="set"><div class="what">Brain<small>${b.enabled ? esc(b.source || b.model) + (b.model && b.source && !b.source.startsWith('http') ? '' : '') : 'None: simple instincts only'}</small></div></div>
@@ -907,6 +975,8 @@ function drawMenu(){
       ${SET.ollama && SET.brain_mode !== 'ollama' ? `<button class="ghost" id="s-ollama">Use Ollama on this PC</button>` : ''}
       ${SET.brain_mode === 'builtin' ? `<button class="ghost" id="s-remove">Delete downloaded brain</button>` : ''}</div>`
       : `<p style="color:var(--dim)">On a server, the brain is set with environment variables (see the README).</p>`}
+    <h3 style="margin:14px 0 4px">Ollama</h3><div id="ollama-settings" class="ollama-panel"><p>Checking for Ollama…</p></div>
+    <h3 style="margin:14px 0 4px">Check my setup</h3><div id="checkbox-s"><div class="row"><button class="ghost" onclick="runChecks('checkbox-s')">Check my setup</button></div></div>
     <div class="set"><div class="what">Let ${esc(S.name)} look things up online<small>${esc(S.name)} asks every time, showing exactly what it wants to search. Only those words are sent, to Wikipedia and DuckDuckGo.</small></div>${sw('s-web', SET.web_lookup)}</div>
     <div class="set"><div class="what">Real weather outside the window<small>Rough location (about 10 km) from your internet connection via get.geojs.io, weather from api.open-meteo.com. Never saved or shown.</small></div>${sw('s-wx', SET.weather)}</div>`;
   }
@@ -1286,6 +1356,79 @@ function sndUpdate(t){
     if (SND.lastThought !== null && walker.room === view && !(c.action === 'sleep' && c.phase === 'do')){ blip(now, 820, 1050, .08, .06); blip(now + .1, 1000, 760, .1, .05); }
     SND.lastThought = c.thought_at;
   }
+}
+
+// ---------- splash: shows while the art loads and Pip's brain wakes, then fades into the cottage ----------
+const SPLASH = {el: document.getElementById('splash'), t0: performance.now(), done: false, frames: []};
+(function(){
+  const art = new Image();
+  art.onload = () => { for (const sel of ['.art', '.blur']) SPLASH.el.querySelector(sel).style.backgroundImage = `url(${art.src})`; };
+  art.src = 'static/art/splash_screen.webp';   // if it's missing, the plain dark background stays and nothing breaks
+  for (let i = 1; i <= 4; i++) SPLASH.frames.push(img(`static/sprites/pip_bob_${i}.png`));
+})();
+function splashTick(t){
+  if (SPLASH.done) return;
+  const c = SPLASH.el.querySelector('.bob'), x = c.getContext('2d'), f = SPLASH.frames[Math.floor(t / 180) % 4];
+  x.imageSmoothingEnabled = false; x.clearRect(0, 0, 64, 64); if (f && f.complete && f.naturalWidth) x.drawImage(f, 0, 0);
+  // real progress: the room art and sprites loading, Pip's world arriving, and his brain waking up
+  const pics = [...Object.values(R).map(r => r.img), ...Object.values(SPR)];
+  const loaded = pics.filter(i => i.complete).length / pics.length;
+  const st = S && S.setup ? S.setup.status : null;
+  const brainReady = !!S && (!st || ['ready', 'instincts', 'needs_setup', 'error', 'downloading', 'idle'].includes(st));
+  const waited = (t - SPLASH.t0) / 1000;
+  const bar = SPLASH.el.querySelector('.bar'), msg = SPLASH.el.querySelector('.msg');
+  const waking = S && st === 'starting';
+  bar.classList.toggle('wait', !!waking);
+  bar.querySelector('span').style.width = Math.round((loaded * .6 + (S ? .25 : 0) + (brainReady ? .15 : 0)) * 100) + '%';
+  msg.textContent = loaded < 1 ? 'Lighting the lanterns…' : !S ? 'Opening the cottage…' : waking ? `Waking ${S.name} up…` : 'Here we go!';
+  // fade out once everything's ready (shown for at least a moment so it isn't a flash); never longer than 15 s
+  if ((loaded >= 1 && S && brainReady && waited > 1.4) || (S && waited > 15)){
+    SPLASH.done = true; SPLASH.el.classList.add('gone'); setTimeout(() => SPLASH.el.remove(), 800);
+    return;
+  }
+  requestAnimationFrame(splashTick);
+}
+requestAnimationFrame(splashTick);
+
+// ---------- Ollama helper panel (first-run screen and Settings) and "Check my setup" ----------
+let OLL = null, ollTimer = null;
+function ollamaHTML(o){
+  const p = o.pull || {}, pulling = p.status && !['', 'done', 'error'].includes(p.status);
+  const name = esc(S ? S.name : 'Pip');
+  if (pulling){
+    const pct = p.total ? Math.round(p.done / p.total * 100) : 0;
+    return `<p>Downloading <b>${esc(p.model)}</b> through Ollama… ${p.total ? `${MB(p.done)} of ${MB(p.total)} (${pct}%)` : esc(p.status)}</p>
+      <div class="bigbar"><span style="width:${pct}%"></span></div><p>${name} will switch to it by himself when it's done.</p>`;
+  }
+  if (p.status === 'done' && p.model) return `<p>✅ <b>${esc(p.model)}</b> is ready, and ${name} is using it.</p>`;
+  const err = p.status === 'error' ? `<p class="honest">The download stopped: ${esc(p.error)}. You can try again.</p>` : '';
+  if (o.running && o.models.length) return `${err}<p>✅ Ollama is running with ${o.models.length} model(s).</p>
+    <div class="row"><button class="go" onclick="useOllama()">Use Ollama for ${name}</button></div>`;
+  if (o.running) return `${err}<p>✅ Ollama is running, but it has no models yet.</p>
+    <div class="row"><button class="go" onclick="pullModel('${esc(o.suggest.model)}')">Download ${esc(o.suggest.model)} for ${name} (${esc(o.suggest.size)})</button></div>
+    <p><small>Picked to suit this PC. Downloaded from Ollama's library, through Ollama.</small></p>`;
+  if (o.installed) return `<p>⚠️ Ollama is installed but not open.</p>
+    <div class="row"><button class="go" onclick="openOllama()">Open Ollama</button><button class="ghost" onclick="refreshOllama()">Check again</button></div>`;
+  return `<p>Ollama is a free app that runs AI models on your PC. With it, ${name}'s replies are smarter.</p>
+    <div class="row"><a class="go btnlink" href="${esc(o.download_page)}" target="_blank">Get Ollama</a><button class="ghost" onclick="refreshOllama()">Check again</button></div>
+    <p><small>Install it, open it, then click <b>Check again</b>. ${name} can then download a model through it for you.</small></p>`;
+}
+async function refreshOllama(){
+  const panels = [...document.querySelectorAll('.ollama-panel')];
+  if (!panels.length){ clearInterval(ollTimer); ollTimer = null; return; }
+  try { OLL = await getJSON('api/ollama'); } catch(e){ return; }
+  const html = ollamaHTML(OLL);
+  panels.forEach(p => { if (p.dataset.h !== html){ p.innerHTML = html; p.dataset.h = html; } });
+  if (!ollTimer) ollTimer = setInterval(refreshOllama, 2500);
+}
+async function useOllama(){ await post('api/brain/ollama', {}); if (window.OLLAMA_CHOSEN) await window.OLLAMA_CHOSEN(); refreshOllama(); }
+async function pullModel(m){ await post('api/ollama/pull', {model: m}); if (window.OLLAMA_CHOSEN) await post('api/settings', {weather: !!document.getElementById('wx')?.checked}); refreshOllama(); }
+async function openOllama(){ try { await post('api/ollama/start', {}); } catch(e){} setTimeout(refreshOllama, 3000); }
+async function runChecks(id){
+  const box = document.getElementById(id); box.innerHTML = '<p>Checking…</p>';
+  const r = await getJSON('api/check'), icon = {good: '✅', warn: '⚠️', bad: '❌', info: 'ℹ️'};
+  box.innerHTML = `<ul class="checks">${r.checks.map(c => `<li>${icon[c.ok] || ''} <b>${esc(c.what)}</b>: ${esc(c.says)}${c.fix ? `<small>${esc(c.fix)}</small>` : ''}</li>`).join('')}</ul>
+    <div class="row"><button class="ghost" onclick="runChecks('${id}')">Check again</button></div>`;
 }
 
 poll(); requestAnimationFrame(frame);
