@@ -68,6 +68,8 @@ class Brain:
                 f"{self.soul}\n"
                 f"{CFG.OWNER_NAME} is the person who looks after your cottage and talks to you sometimes. "
                 f"You can ask {CFG.OWNER_NAME} for things, but they may say no. "
+                f"You can chat about the books, songs and TV shows you've enjoyed (make up what they're about if you like), "
+                f"but never quote song lyrics or passages from real books. "
                 f"Stay in character and keep everything short (1-3 sentences). Don't bring up being an AI yourself, "
                 f"but if {CFG.OWNER_NAME} sincerely asks whether they are talking to an AI, be honest: you are an "
                 f"AI character, then carry on being yourself. /no_think")
@@ -221,9 +223,10 @@ class Brain:
                   f"while they were gone.")
         return await self._call(prompt, json_mode=False, max_tokens=200)
 
-    async def request(self, context, want):
-        prompt = (f"{context}\n\nYou want to ask {CFG.OWNER_NAME} for something: a {want}. "
-                  f"Decide exactly what (be specific and characterful) and how you'd ask.\n"
+    async def request(self, context, want, options=None):
+        choose = f" Pick one of these: {', '.join(options)}." if options else " Decide exactly what (be specific and characterful)."
+        prompt = (f"{context}\n\nYou want to ask {CFG.OWNER_NAME} for something: a {want}.{choose} "
+                  f"Then say how you'd ask.\n"
                   f'Reply as JSON: {{"kind": "{want}", "item": "<specific thing, max 6 words>", '
                   f'"message": "<what you say to {CFG.OWNER_NAME}>"}}')
         try:
@@ -239,6 +242,9 @@ class Brain:
                 "decoration": ("a painting of the sea", "the walls are very bare, don't you think?"),
             }
             item, msg = fallback.get(want, (want, f"could I have {want}?"))
+            if options:
+                item = options[0]
+                msg = f'I\'ve read everything on my shelf. could I have "{item}" please?' if want == "book" else msg
             return want, item, msg
 
     async def diary(self, context, day_memories):

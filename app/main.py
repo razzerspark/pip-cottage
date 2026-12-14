@@ -15,6 +15,7 @@ from .brain import Brain
 from .engine import Engine
 from . import updater, winsys
 from .config import CFG
+from . import library
 from .memory import ChatLog, Notes, Store
 from .world import GRANTABLE, World
 
@@ -87,7 +88,11 @@ async def handle_signal(kind, arg):
             else:
                 world.start(world._rule_pick(), None)
     elif kind == "request":
-        k, item, msg = await brain.request(world.context(), arg)
+        options = None
+        if arg == "book":  # ask for a real title from Pip's library, not one already on the shelf
+            have = [b["title"] for sh in world.objs("bookshelf") for b in sh["meta"].get("books", [])]
+            options = library.pick("books", avoid=have, n=3)
+        k, item, msg = await brain.request(world.context(), arg, options)
         r = world.add_request(k, item, msg)
         await discord(f"🐾 **{CFG.CREATURE_NAME}** has a request: *\"{r['message']}\"*\n"
                       f"Wants: **{r['item']}** ({r['kind']}). Approve or deny it in the cottage.")
@@ -275,7 +280,9 @@ def mood_line():
     c = world.c
     w = world.weather
     act = world.public()["creature"]["label"]
-    return (f"you're feeling {world.mood()} and were {act}. It's {time.strftime('%A %H:%M')}"
+    media = [m["text"] for m in world.s["memories"] if m["text"].startswith(("watched ", "listened to ", "read \""))][-4:]
+    lately = (" Lately you " + "; ".join(media) + ".") if media else ""
+    return (f"you're feeling {world.mood()} and were {act}.{lately} It's {time.strftime('%A %H:%M')}"
             f"{' at night' if world.is_night() else ''}." + (f" Outside it's {w['desc']}, {w['temp']}°C." if w else ""))
 
 

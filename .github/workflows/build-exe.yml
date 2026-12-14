@@ -27,7 +27,7 @@ jobs:
       - name: Build
         run: >
           pyinstaller --noconfirm --onefile --windowed --name PipCottage
-          --add-data "app/static;app/static" --add-data "app/_version.txt;app"
+          --add-data "app/static;app/static" --add-data "app/data;app/data" --add-data "app/_version.txt;app"
           --collect-submodules uvicorn desktop.py
       - name: Fingerprint
         shell: bash

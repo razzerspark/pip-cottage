@@ -7,6 +7,7 @@ import random
 import time
 import uuid
 
+from . import library
 from .config import CFG, now_local
 
 W, H = 12, 8          # room size in tiles
@@ -22,6 +23,8 @@ ACTIONS = {
     "water":  dict(kinds=("plant",), dur=20, fx={"fun": 5}, label="watering"),
     "draw":   dict(kinds=("desk",), dur=240, fx={"fun": 25, "energy": -3}, label="drawing"),
     "play":   dict(kinds=("toy",), dur=120, fx={"fun": 35, "energy": -6}, label="playing with"),
+    "watch":  dict(kinds=("tv",), dur=1200, fx={"fun": 20, "energy": 2, "social": 3}, label="watching TV"),
+    "listen": dict(kinds=("radio",), dur=300, fx={"fun": 12}, label="listening to music"),
     "admire": dict(kinds=("decoration", "lamp"), dur=30, fx={"fun": 6}, label="admiring"),
     "sleep":  dict(kinds=("bed",), dur=None, fx={}, label="sleeping"),
     "wander": dict(kinds=(), dur=0, fx={"fun": 2}, label="wandering about"),
@@ -54,10 +57,10 @@ def default_state():
             _obj("bed", "Bed", 1, 2),
             _obj("window", "Window", 5, 1),
             _obj("plant", "Little fern", 7, 2, water=60.0, growth=10.0),
-            _obj("bookshelf", "Bookshelf", 9, 2, books=[
-                {"title": "The Lighthouse Keeper's Cat", "reads": 0},
-                {"title": "A Short History of Clouds", "reads": 0},
-                {"title": "Soup: A Love Story", "reads": 0}]),
+            _obj("bookshelf", "Bookshelf", 9, 2,
+                 books=[{"title": t, "reads": 0} for t in (library.pick("books", n=8) or ["A Short History of Clouds"])]),
+            _obj("tv", "TV", 4, 2, watched=[]),
+            _obj("radio", "Record player", 11, 2, played=[]),
             _obj("desk", "Desk", 10, 5, drawings=[]),
             _obj("food_bowl", "Food bowl", 2, 6, food=6),
         ],
@@ -70,6 +73,8 @@ def default_state():
 def stand_tile(o):
     if o["kind"] == "bed":
         return o["x"], o["y"]
+    if o["kind"] == "tv":  # sit back on the rug to watch
+        return o["x"], min(H - 1, o["y"] + 2)
     return o["x"], min(H - 1, max(FLOOR_TOP, o["y"] + 1))
 
 
@@ -102,6 +107,18 @@ class World:
             self.remember("I woke up in a little cottage. it seems to be mine.")
         self.s["meta"]["last_tick"] = time.time()
         self.s["meta"].setdefault("last_seen", 0)
+        self._add_media()
+
+    def _add_media(self):
+        """Older cottages get the TV and record player too."""
+        for kind, name, x, y, meta, note in (("tv", "TV", 4, 2, {"watched": []}, "a TV appeared in the cottage!"),
+                                              ("radio", "Record player", 11, 2, {"played": []}, "there's a record player now. music!")):
+            if not self.objs(kind):
+                used = {(o["x"], o["y"]) for o in self.s["objects"]} | {stand_tile(o) for o in self.s["objects"]}
+                if (x, y) in used:
+                    x, y = self.free_tile()
+                self.s["objects"].append(_obj(kind, name, x, y, **meta))
+                self.remember(note)
 
     def save(self, force_backup=False):
         """Saved every 20 s; backed up at most every 10 minutes (or whenever asked)."""
@@ -257,6 +274,8 @@ class World:
                 "gaze": 20 + (100 - n["social"]) * 0.3 + (25 if self.weather and self.weather["code"] >= 51 else 0),
                 "water": (70 - o["meta"].get("water", 50)) * 1.5 if o else 0,
                 "admire": 15, "wander": 20, "think": 10,
+                "watch": 30 + (100 - n["fun"]) * 0.5 + (20 if 18 <= now_local().hour < 23 else 0),
+                "listen": 20 + (100 - n["fun"]) * 0.4,
             }.get(a, 0)
             if a == self.c.get("last_action"):
                 s -= 25
@@ -278,8 +297,16 @@ class World:
             tx, ty = random.randint(0, W - 1), random.randint(FLOOR_TOP, H - 1)
         else:
             tx, ty = self.c["x"], self.c["y"]
+        title = None
+        if a == "watch" and o:
+            title = library.pick("tv", avoid=o["meta"].get("watched", [])[-50:])
+        elif a == "listen" and o:
+            title = library.pick("songs", avoid=o["meta"].get("played", [])[-50:])
         self.c["action"] = {"type": a, "obj": o["id"] if o else None, "phase": "walk", "tx": tx, "ty": ty,
-                             "idea": idea}
+                             "idea": idea, "title": title}
+        if not thought and title:
+            thought = random.choice([f'ooh, "{title}" is on!', f'time for "{title}"', f'one more episode of "{title}"...']) \
+                if a == "watch" else random.choice([f'♪ "{title}" ♪', f'I love "{title}"', f'putting on "{title}"'])
         self.say(thought or (random.choice(IDLE_THOUGHTS) if random.random() < 0.3 else None))
 
     def _finish(self, act):
@@ -304,6 +331,12 @@ class World:
         elif a == "water" and o:
             o["meta"]["water"] = 100.0
             self.remember(f"watered {o['name']}")
+        elif a == "watch" and o and act.get("title"):
+            o["meta"]["watched"] = (o["meta"].get("watched", []) + [act["title"]])[-200:]
+            self.remember(f'watched an episode of "{act["title"]}" on TV')
+        elif a == "listen" and o and act.get("title"):
+            o["meta"]["played"] = (o["meta"].get("played", []) + [act["title"]])[-200:]
+            self.remember(f'listened to "{act["title"]}" on the record player')
         elif a in ("play", "admire") and o:
             self.remember(f"{ACTIONS[a]['label']} {o['name']}")
         elif a == "sleep":
@@ -444,7 +477,13 @@ class World:
         label = ""
         if act:
             o = self.obj(act.get("obj") or "")
-            label = "pondering..." if act["phase"] == "ponder" else \
+            if act["type"] in ("watch", "listen") and act["phase"] == "do" and act.get("title"):
+                verb = "watching" if act["type"] == "watch" else "listening to"
+                label = f'{verb} "{act["title"]}"'
+            elif act["phase"] == "ponder":
+                label = "pondering..."
+            else:
+                label = \
                 ("heading off to " if act["phase"] == "walk" else "") + ACTIONS[act["type"]]["label"] + \
                 (f" {o['name']}" if o and act["type"] in ("play", "admire", "water") else "")
         d = now_local()
