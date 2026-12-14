@@ -401,8 +401,42 @@ function giftPlaces(){
   }
   return out;
 }
+// gifts drawn as little pixel-art sprites (made once at low resolution, then scaled up crisp like the rest of the art)
+const GIFT_ART = {};
+function giftSprite(o){
+  const k = o.kind + '|' + o.name + '|' + (o.kind === 'plant' ? Math.round(((o.meta || {}).growth || 0) / 20) : '') + '|' + (o.kind === 'lamp' ? isNight() : '');
+  if (GIFT_ART[k]) return GIFT_AT_CACHE(k);
+  const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d');
+  const col = hue(o.name, 55), dark = hue(o.name, 38), light = hue(o.name, 75), ol = '#3a2216';
+  const px = (a, b, w, h, f) => { x.fillStyle = f; x.fillRect(a, b, w, h); };
+  if (o.kind === 'toy'){                                   // a round ball with a stripe, a highlight and a shadow
+    px(9, 29, 14, 2, 'rgba(40,20,10,.35)');
+    const rows = [[13,6],[11,10],[10,12],[9,14],[9,14],[8,16],[8,16],[8,16],[8,16],[9,14],[9,14],[10,12],[11,10],[13,6]];
+    rows.forEach(([a, w], i) => { px(a - 1, 15 + i, w + 2, 1, ol); });
+    rows.forEach(([a, w], i) => { px(a, 15 + i, w, 1, i > 8 ? dark : col); });
+    px(8, 21, 16, 2, light); px(12, 17, 3, 2, '#fff');
+  } else if (o.kind === 'plant'){                          // a terracotta pot with leaves that grow
+    const gr = Math.min(1, ((o.meta || {}).growth || 0) / 60), lc = ((o.meta || {}).water || 50) < 25 ? '#9a9a4a' : '#4f9a52', h = 6 + Math.round(gr * 10);
+    px(9, 22, 14, 2, ol); px(10, 24, 12, 7, '#c0673d'); px(9, 22, 14, 2, '#d9814f'); px(11, 30, 10, 1, '#8f4a2c'); px(10, 24, 2, 7, '#a85a36');
+    px(15, 22 - h, 2, h, '#3f7d42');
+    for (let i = 0; i < 4; i++){ const y = 21 - Math.round(h * (i + 1) / 5), dir = i % 2 ? 1 : -1;
+      px(dir > 0 ? 17 : 10, y, 6, 3, lc); px(dir > 0 ? 18 : 11, y - 1, 4, 1, lc); px(dir > 0 ? 21 : 10, y + 1, 1, 1, '#2f6a35'); }
+    px(13, 21 - h, 6, 3, lc);
+  } else if (o.kind === 'lamp'){                           // a little floor lamp
+    const on = isNight();
+    px(10, 29, 12, 2, '#4a3b30'); px(15, 12, 2, 17, '#6b5a4a');
+    px(9, 4, 14, 2, ol); px(8, 6, 16, 6, on ? '#ffd88a' : col); px(8, 12, 16, 1, ol); px(10, 7, 3, 4, on ? '#fff1c4' : light);
+  } else {                                                 // a framed picture for the wall
+    px(4, 6, 24, 20, '#6b4a2e'); px(5, 7, 22, 18, '#8b6440'); px(7, 9, 18, 14, light);
+    px(7, 17, 18, 6, col); px(7, 20, 18, 3, dark); px(19, 11, 3, 3, '#fff3c4');
+  }
+  GIFT_ART[k] = c; return c;
+}
+const GIFT_AT_CACHE = k => GIFT_ART[k];
 function drawGiftAt(o, fx, fy){
-  g.save(); g.translate(fx, fy); g.scale(1.5, 1.5); g.translate(-tileX(0), -footY(0)); drawGift(o, 0, 0); g.restore();   // feet on (fx, fy), a bit bigger
+  const sp = giftSprite(o), S3 = o.kind === 'decoration' ? 3.2 : 3.4;
+  if (o.kind === 'lamp' && isNight()) glow(fx, fy - 80, 150, 'rgba(255,210,120,.35)');
+  g.save(); g.imageSmoothingEnabled = false; g.drawImage(sp, fx - 16 * S3, fy - 31 * S3, 32 * S3, 32 * S3); g.restore();   // stands on (fx, fy)
 }
 function drawGift(o, gx, gy){
   const x = gx ?? o.x, y = gy ?? o.y;
