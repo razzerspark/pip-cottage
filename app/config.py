@@ -28,7 +28,7 @@ class CFG:
     LLM_MODEL = _env("LLM_MODEL", "llama3.1:8b")
     LLM_API_KEY = _env("LLM_API_KEY", "ollama")
     LLM_DECIDE_EVERY = float(_env("LLM_DECIDE_EVERY", "180"))  # seconds between LLM-chosen actions
-    LLM_TIMEOUT = float(_env("LLM_TIMEOUT", "60"))
+    LLM_TIMEOUT = float(_env("LLM_TIMEOUT", "150"))  # first reply can be slow while the model loads
 
     UPDATE_CHECK_MINUTES = float(_env("UPDATE_CHECK_MINUTES", "5"))
     BRANCH = _env("BRANCH", "main")

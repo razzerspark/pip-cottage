@@ -21,6 +21,22 @@ def _parse_json(text):
     return json.loads(m.group(0))
 
 
+# Models that always reason at length before answering: too slow for a little creature's chatter.
+SLOW_THINKERS = ("gpt-oss", "deepseek-r1", "qwq", "-r1", "reason", "magistral")
+
+
+def pick_model(models):
+    """Choose a quick chat model from Ollama's list: no embedding models, avoid always-reasoning ones,
+    then prefer the smallest model of at least ~1 GB (tiny ones ramble)."""
+    chat = [m for m in models if "embed" not in m["name"].lower()]
+    if not chat:
+        raise RuntimeError("Ollama has no chat models yet - run: ollama pull qwen3:8b")
+    quick = [m for m in chat if not any(t in m["name"].lower() for t in SLOW_THINKERS)] or chat
+    sized = sorted(quick, key=lambda m: m.get("size", 0))
+    good = [m for m in sized if m.get("size", 0) >= 1e9] or sized
+    return good[0]["name"]
+
+
 class Brain:
     def __init__(self):
         self.client = httpx.AsyncClient(timeout=CFG.LLM_TIMEOUT)
@@ -42,10 +58,7 @@ class Brain:
             return self.model_name
         root = self.base_url.rstrip("/").removesuffix("/v1")
         r = await self.client.get(root + "/api/tags")
-        names = [m["name"] for m in r.json().get("models", []) if "embed" not in m["name"]]
-        if not names:
-            raise RuntimeError("Ollama has no models yet - run: ollama pull qwen3:8b")
-        self.model_name = names[0]
+        self.model_name = pick_model(r.json().get("models", []))
         return self.model_name
 
     def system(self):
