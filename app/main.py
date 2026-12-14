@@ -28,7 +28,7 @@ notes = Notes(store)
 _summarizing = False
 brain: Brain = None  # created at startup
 PREFS_PATH = CFG.DATA_DIR / "prefs.json"
-PREF_DEFAULTS = {"creature_name": "", "owner_name": "", "chatterbox": False, "web_lookup": False, "fullscreen": False, "window": "1180x760",
+PREF_DEFAULTS = {"creature_name": "", "owner_name": "", "chatterbox": False, "web_lookup": False, "describe_actions": False, "fullscreen": False, "window": "1180x760",
                  "quality": "medium", "update_check": True, "start_with_windows": False, "tray": False}
 update_state = {"check": None, "checked_at": 0, "installing": False, "progress": [0, 0], "error": "", "ready": ""}
 
@@ -277,10 +277,12 @@ async def state():
     return s
 
 
-def mood_line():
+def mood_line(chatty=True):
     c = world.c
     w = world.weather
     act = world.public()["creature"]["label"]
+    if not chatty:  # no hints about his own activities, so he talks about what you said
+        return f"It's {time.strftime('%A %H:%M')}" + (" at night." if world.is_night() else ".")
     media = [m["text"] for m in world.s["memories"] if m["text"].startswith(("watched ", "listened to ", "read \""))][-4:]
     lately = (" Lately you " + "; ".join(media) + ".") if media else ""
     return (f"you're feeling {world.mood()} and were {act}.{lately} It's {time.strftime('%A %H:%M')}"
@@ -310,8 +312,20 @@ async def chat(body: ChatIn):
     world.s["chat"].append({"t": now, "who": "owner", "text": text})
     chatlog.append("owner", text)
     prefs = load_prefs()
-    reply, want = await brain.chat(mood_line(), memory_for(text, history, now), history, text, asleep,
-                                   chatty=prefs["chatterbox"], can_lookup=prefs["web_lookup"])
+    reply, want = await brain.chat(mood_line(prefs["chatterbox"]), memory_for(text, history, now), history, text, asleep,
+                                   chatty=prefs["chatterbox"], can_lookup=prefs["web_lookup"],
+                                   actions=prefs["describe_actions"])
+    # a near-copy of something he just said? ask once more for something fresh
+    recent = [m["text"] for m in history if m["who"] == "creature"][-4:]
+    def same(a, b):
+        wa, wb = set(a.lower().split()), set(b.lower().split())
+        return wa and wb and len(wa & wb) / len(wa | wb) > 0.6
+    if any(same(reply, r) for r in recent):
+        reply, want = await brain.chat(mood_line(prefs["chatterbox"]), memory_for(text, history, now), history,
+                                       text + " (say something new, don't repeat yourself)", asleep,
+                                       chatty=prefs["chatterbox"], can_lookup=prefs["web_lookup"],
+                                       actions=prefs["describe_actions"])
+    do = getattr(brain, "last_do", None)
     msg = {"t": time.time(), "who": "creature", "text": reply}
     if getattr(brain, "last_lookup", None):
         msg["lookup"] = {"id": f"{time.time():.0f}", "query": brain.last_lookup, "status": "asking"}
@@ -327,6 +341,12 @@ async def chat(body: ChatIn):
     if asleep:
         n["energy"] = max(0.0, n["energy"] - 3)
     world.say(reply)
+    if do:  # "go look out of the window" -> he actually goes
+        kinds = {"gaze": "window", "eat": "food_bowl", "read": "bookshelf", "watch": "tv", "listen": "radio",
+                 "water": "plant", "draw": "desk", "sleep": "bed"}
+        objs = world.objs(kinds[do]) if do in kinds else []
+        if objs and not (do == "eat" and world.food() <= 0):
+            world.start(f"{do}:{objs[0]['id']}", reply)
     if want and len(world.pending()) < 4:
         r = world.add_request(want.get("kind", "decoration"), want.get("item"), reply)
         await discord(f"🐾 **{CFG.CREATURE_NAME}** has a request: *\"{r['message']}\"*\nWants: **{r['item']}**")
@@ -506,6 +526,7 @@ class SettingsIn(BaseModel):
     tray: bool | None = None
     weather: bool | None = None
     chatterbox: bool | None = None
+    describe_actions: bool | None = None
     web_lookup: bool | None = None
 
 

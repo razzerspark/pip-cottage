@@ -354,6 +354,67 @@ function bubble(text, cx, top, alpha){
   g.restore();
 }
 
+// ---------- furniture that behaves like the real thing ----------
+const twinkle = (i, t) => {                           // each bulb has its own slow rhythm, plus the odd sparkle
+  const base = 0.62 + 0.38 * Math.sin(t / (650 + i * 137) + i * 1.7);
+  const spark = (Math.floor(t / 90) + i * 7) % 61 === 0 ? 0.35 : 0;
+  return Math.min(1, base + spark);
+};
+const candleFlicker = t => {                          // a breathing flame that sometimes gutters
+  const gutter = (t % 9000) < 260 ? 0.55 : 1;
+  return gutter * (0.9 + Math.sin(t / 120) * 0.05 + Math.sin(t / 47) * 0.03 + (Math.random() - .5) * 0.04);
+};
+function drawFurniture(t){
+  const c = S.creature, asleep = c.action === 'sleep' && c.phase === 'do', night = isNight();
+  const doing = a => c.action === a && c.phase === 'do' && !walker.path.length;
+  // fairy lights: twinkle by day, glow by night, off when Pip's asleep
+  if (!(night && asleep)) ART.bulbs.forEach(([bx, by], i) => {
+    const k = twinkle(i, t);
+    glow(bx, by, night ? 48 * (0.8 + k * .3) : 22, `rgba(255,222,140,${night ? .55 * k : .22 * k})`);
+    g.fillStyle = `rgba(255,250,215,${.25 + .5 * k})`; g.beginPath(); g.arc(bx, by + 4, 4, 0, 7); g.fill();
+  });
+  // candle: cover the painted flame, then a real moving one
+  const [cx, cy] = ART.candle, f = candleFlicker(t), sway = Math.sin(t / 260) * 1.6 + Math.sin(t / 83) * .6;
+  const h = 29 * f, w = 10 * (0.85 + f * .15), bx = cx, by = cy + 13;   // sits over the painted flame and hides it
+  glow(bx, by - h * .5, (night ? 30 : 22) * f, `rgba(255,200,110,${night ? .55 : .35})`);
+  const flame = (scale, col) => { g.fillStyle = col; g.beginPath();
+    g.moveTo(bx - w * scale, by);
+    g.quadraticCurveTo(bx - w * scale * 1.1, by - h * scale * .45, bx + sway * scale, by - h * scale);
+    g.quadraticCurveTo(bx + w * scale * 1.1, by - h * scale * .45, bx + w * scale, by);
+    g.quadraticCurveTo(bx, by + w * scale * .9, bx - w * scale, by); g.fill(); };
+  flame(1, 'rgba(255,140,40,.85)'); flame(.68, 'rgba(255,205,90,.95)'); flame(.38, 'rgba(255,250,215,1)');
+  g.fillStyle = 'rgba(90,140,255,.55)'; g.beginPath(); g.ellipse(bx, by - 2, 3, 2.5, 0, 0, 7); g.fill();   // blue root
+  g.fillStyle = '#3a2618'; g.fillRect(bx - 1, by - 1, 2, 5);                                                // wick
+  // mug: soft steam curling up
+  for (let i = 0; i < 3; i++){
+    const life = ((t / 2400) + i / 3) % 1, sx = 1322 + Math.sin(life * 7 + i * 2) * (4 + life * 6), sy = 626 - life * 48;
+    g.fillStyle = `rgba(255,255,255,${.28 * (1 - life)})`; g.beginPath(); g.arc(sx, sy, 3 + life * 5, 0, 7); g.fill();
+  }
+  // lantern: its own gentle flicker
+  const lf = 0.85 + Math.sin(t / 210) * .08 + Math.sin(t / 71) * .05;
+  glow(ART.lantern[0], ART.lantern[1] - 4, (night ? 0 : 40) * lf, 'rgba(255,180,90,.25)');
+  // TV standby light when off
+  if (!doing('watch')){ const on = (t / 1600) % 1 < .5; g.fillStyle = on ? 'rgba(255,70,60,.9)' : 'rgba(150,40,40,.8)';
+    g.beginPath(); g.arc(573, 372, 3.2, 0, 7); g.fill(); }
+  // record player: the lid's sheen sweeps and the gold label turns while music plays
+  if (doing('listen')){
+    const a = t / 180, lx = 1350, ly = 334;
+    g.fillStyle = 'rgba(255,230,140,.9)'; g.beginPath(); g.arc(lx + Math.cos(a) * 6, ly + Math.sin(a) * 2.5, 2.2, 0, 7); g.fill();
+    const sw = 1312 + ((t / 8) % 82); g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(sw, 322, 6, 24);
+  }
+  // watering: drops fall into the fern's pot and sparkle
+  if (doing('water')) for (let i = 0; i < 6; i++){
+    const life = ((t / 700) + i / 6) % 1, dx = 893 + (i * 7) % 24, dy = 262 + life * 62;
+    g.fillStyle = `rgba(150,200,255,${.9 - life * .5})`; g.fillRect(dx, dy, 3, 6);
+    if (life > .85){ g.fillStyle = 'rgba(255,255,255,.8)'; g.fillRect(dx - 3, 322, 2, 2); g.fillRect(dx + 3, 320, 2, 2); }
+  }
+  // eating: crumbs hop out of the bowl now and then
+  if (doing('eat')) for (let i = 0; i < 4; i++){
+    const life = ((t / 600) + i / 4) % 1, dx = 270 + i * 9 + life * 20, dy = 832 - Math.sin(life * Math.PI) * 22;
+    g.fillStyle = '#e8a23c'; g.fillRect(dx, dy, 4, 4);
+  }
+}
+
 // ---------- the room reacts: time of day, weather, and what Pip is doing ----------
 function reactLighting(t){
   const c = S.creature, asleep = c.action === 'sleep' && c.phase === 'do';
@@ -377,9 +438,13 @@ function reactLighting(t){
   }
   // night: dark room; Pip turns the fairy lights off when he goes to bed
   g.fillStyle = asleep ? 'rgba(10,8,34,.64)' : 'rgba(14,10,40,.5)'; g.fillRect(0, 0, IMG_W, IMG_H);
-  if (!asleep) for (const [bx, by] of ART.bulbs) glow(bx, by, 46 * fl, 'rgba(255,214,130,.55)');
-  glow(...ART.lantern, (asleep ? 70 : 150) * fl, asleep ? 'rgba(255,160,70,.22)' : 'rgba(255,170,80,.42)');
-  glow(...ART.candle, 120 * fl, 'rgba(255,190,110,.42)');
+  if (!asleep) ART.bulbs.forEach(([bx, by], i) => { const k = twinkle(i, t);
+    glow(bx, by, 50 * (0.8 + k * .3), `rgba(255,214,130,${.5 * k})`);
+    g.fillStyle = `rgba(255,248,210,${.35 + .55 * k})`; g.beginPath(); g.arc(bx, by + 4, 4, 0, 7); g.fill(); });
+  const lf = 0.85 + Math.sin(t/210) * .08 + Math.sin(t/71) * .05, cf = candleFlicker(t);
+  glow(...ART.lantern, (asleep ? 70 : 150) * lf, asleep ? 'rgba(255,160,70,.22)' : 'rgba(255,170,80,.42)');
+  glow(ART.candle[0], ART.candle[1], 135 * cf, 'rgba(255,190,110,.45)');
+  glow(ART.candle[0], ART.candle[1] + 4, 14 * cf, 'rgba(255,240,190,.8)');   // the flame itself stays bright
   if (watching){                                          // the TV lights up his corner
     const flick = .8 + Math.random() * .3;
     glow(ART.tv[0] + ART.tv[2]/2, ART.tv[1] + ART.tv[3]/2, 230 * flick, 'rgba(140,170,255,.30)');
@@ -395,6 +460,7 @@ function frame(t){
     drawWindow(t);
     if (S.food <= 0){ const [bx, by] = ART.bowlFood; g.fillStyle = '#5068a8'; g.beginPath(); g.ellipse(bx, by, 30, 9, 0, 0, 7); g.fill(); }
     drawTV(t);
+    drawFurniture(t);
     const gifts = S.objects.filter(o => !BUILT_IN.has(o.kind) && !(o.kind === 'plant' && o.name === 'Little fern'));
     const wy = walker.y === null ? footY(S.creature.y) : walker.y;   // things behind Pip first, in front after
     gifts.filter(o => footY(o.y) <= wy).forEach(drawGift);
@@ -613,6 +679,7 @@ function drawMenu(){
     <div class="set"><div class="what">${esc(S.name)}'s name</div><input type="text" id="s-cn" value="${esc(SET.creature_name)}" maxlength="24"></div>
     <div class="set"><div class="what">What ${esc(S.name)} calls you<small>Stays on this ${SET.desktop?'PC':'server'}.</small></div><input type="text" id="s-on" value="${esc(SET.owner_name)}" maxlength="24"></div>
     <div class="row"><button class="go" id="s-names">Save names</button></div>
+    <div class="set"><div class="what">Describe his actions<small>On: ${esc(S.name)} sometimes adds little actions like *flutters*. Off: he just talks.</small></div>${sw('s-act', SET.describe_actions)}</div>
     <div class="set"><div class="what">Chatterbox mode<small>On: ${esc(S.name)} gets excited and goes off on happy little tangents about its shows, books and thoughts. Off: short replies that just answer you.</small></div>${sw('s-chat', SET.chatterbox)}</div>
     <h3 style="margin:18px 0 6px">Personality (soul)</h3>
     <p style="color:var(--dim);margin:0 0 6px">This is what ${esc(S.name)} reads to know who it is. Change it however you like.</p>
@@ -639,6 +706,7 @@ function drawMenu(){
   on('s-fs', () => setPref({fullscreen: !SET.fullscreen}));
   on('s-wx', () => setPref({weather: !SET.weather}));
   on('s-chat', () => setPref({chatterbox: !SET.chatterbox}));
+  on('s-act', () => setPref({describe_actions: !SET.describe_actions}));
   on('s-web', () => setPref({web_lookup: !SET.web_lookup}));
   on('s-auto', () => setPref({start_with_windows: !SET.start_with_windows}));
   on('s-tray', () => setPref({tray: !SET.tray}));

@@ -134,7 +134,8 @@ class Brain:
     async def _post_ollama(self, base, payload, json_mode):
         root = base.rstrip("/").removesuffix("/v1")
         body = {"model": payload["model"], "messages": payload["messages"], "stream": False, "think": False,
-                "options": {"temperature": payload.get("temperature", 0.8), "num_predict": payload.get("max_tokens", 600)}}
+                "options": {"temperature": payload.get("temperature", 0.8), "num_predict": payload.get("max_tokens", 600),
+                            "repeat_penalty": payload.get("repeat_penalty", 1.1)}}
         if json_mode:
             body["format"] = "json"
         r = await self.client.post(root + "/api/chat", json=body)
@@ -184,7 +185,7 @@ class Brain:
             parts.append("Bits of older conversations that came to mind:\n" + "\n".join(f"- {l}" for l in lines))
         return "\n\n".join(parts) or f"You don't know much about {CFG.OWNER_NAME} yet. Be curious!"
 
-    async def chat(self, mood_line, memory, history, text, asleep, chatty=False, can_lookup=False):
+    async def chat(self, mood_line, memory, history, text, asleep, chatty=False, can_lookup=False, actions=False):
         """A real conversation turn: plain text, focused on what was just said."""
         sys_prompt = (
             f"{self.system()}\n\n"
@@ -199,7 +200,13 @@ class Brain:
                f"it. Don't bring up your books, shows, music or hobbies unless they ask. No tangents.\n")
             + f"- Be warm and genuinely interested; sometimes ask them something back"
             f"{' or bring up something you remember about them' if chatty else ''}. Don't change the subject to yourself.\n"
-            f"- Talk like a friend: no lists, no narrating actions in every line (an occasional *flutter* is fine).\n"
+            + (f"- You may add a short action in asterisks now and then, like *flutters*.\n" if actions else
+               f"- Just talk. Never describe your own movements or actions, and never use asterisks.\n")
+            + f"- Never repeat something you've already said in this conversation; say something new each time.\n"
+            f"- If they ask you to do something in your cottage (look out of the window, eat, read, watch TV, put a "
+            f"record on, water the plant, draw, go to sleep), agree in a few words and end with a line exactly like: "
+            f"DO: <gaze|eat|read|watch|listen|water|draw|sleep>\n"
+            f"- Talk like a friend: no lists.\n"
             f"- Use your memories naturally; never invent memories you don't have. If you don't remember "
             f"something, say so kindly and ask.\n"
             + (f"- You can look things up online, but only with permission. If they ask you to look something up, "
@@ -217,7 +224,8 @@ class Brain:
         msgs.append({"role": "user", "content": text + " /no_think"})
         try:
             model = await self._model()
-            payload = {"model": model, "messages": msgs, "temperature": 0.8, "max_tokens": 900 if chatty else 400}
+            payload = {"model": model, "messages": msgs, "temperature": 0.8, "max_tokens": 900 if chatty else 300,
+                       "repeat_penalty": 1.18}
             base = getattr(self, "base_url", CFG.LLM_BASE_URL)
             if ":11434" in base:
                 payload["think"] = False
@@ -232,6 +240,15 @@ class Brain:
                                       "mm, I lost my thought there. what were you saying?"]), None
             return random.choice(["*happy little chirp*", "*tilts head and blinks at you*", "*hoot?*",
                                   "*fluffs up its feathers*"]), None
+        do = None
+        dm = re.search(r"^\s*DO:\s*([a-z]+)\s*$", reply, flags=re.M | re.I)
+        if dm:
+            do = dm.group(1).lower()
+            reply = (reply[:dm.start()] + reply[dm.end():]).strip()
+        self.last_do = do
+        if not actions:  # no "*flaps wings*" narration unless the setting is on
+            reply = re.sub(r"\*[^*\n]{1,120}\*", "", reply)
+            reply = re.sub(r"[ \t]{2,}", " ", reply).strip(" -–—")
         lookup = None
         lm = re.search(r"^\s*LOOKUP:\s*(.+)$", reply, flags=re.M | re.I)
         if lm:
@@ -243,6 +260,9 @@ class Brain:
             want = {"kind": m.group(1).lower(), "item": m.group(2).strip()[:60]}
             reply = (reply[:m.start()] + reply[m.end():]).strip()
         reply = re.sub(r"^\s*(Pip|{0}):\s*".format(re.escape(CFG.CREATURE_NAME)), "", reply).strip()
+        if not chatty:  # short and to the point: at most two sentences
+            parts = re.split(r"(?<=[.!?])\s+", reply)
+            reply = " ".join(parts[:2]).strip()
         self.last_lookup = lookup
         return reply or "*happy hoot*", want
 
