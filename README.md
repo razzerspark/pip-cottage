@@ -1,55 +1,85 @@
-# Pip's cottage
+<p align="center"><img src="docs/img/hero.jpg" alt="Pip's cottage among the hills, with Pip waving at his garden gate and his neighbours waving from their homes" width="900"></p>
 
-> **Made with AI, openly.** Pip is an AI character, and this app was built with
-> [Claude](https://www.anthropic.com/claude), Anthropic's AI, which wrote most of the code
-> (commits by "Claude" are exactly that). A human directs it, tests it and decides what ships.
-> Everything is open source so you can read what it does before you run it.
+<h1 align="center"><img src="docs/img/icon.png" width="44" align="top" alt=""> Pip's Cottage</h1>
 
-A small creature that lives on its own in a little home (a living room, a kitchen and a garden), on your
-PC or 24/7 on a home server. He cooks, reads, watches TV, tends his vegetables, sits by the campfire, and
-talks with you, remembering what you tell him.
-Ask him to do things in the chat ("go to the garden", "make a coffee") or just click something in a room and he
-goes and does it. Every room has its own sounds (birds, the fire, the stove, the record player, the doors), made
-by the app as it plays, with a mute button (or press M).
-It has needs (energy, fullness, fun, company), a routine and memories. It decides what to do
-with an LLM, keeps a diary and asks you for things. You can watch it, chat with it and approve
-or deny its requests from any browser, including your phone.
+<p align="center"><b>A tiny owl with a life of his own.</b><br>
+He cooks, gardens, watches TV, sits by the campfire, and remembers you.</p>
 
-## Run Pip on Windows (.exe)
+<p align="center">
+<a href="https://github.com/razzerspark/pip-cottage/releases/latest">⬇ Download for Windows</a> ·
+🤖 Made with Claude ·
+🔒 Runs on your PC ·
+🎨 Art by razzerspark
+</p>
+
+<p align="center"><img src="docs/img/pip_walks_to_garden.gif" alt="Pip walking out of his cottage to water the vegetables" width="540"></p>
+
+## 🌤 A day in Pip's life
+
+| | |
+|:---:|:---:|
+| <img src="docs/img/morning_coffee.jpg" width="420" alt="Pip with a mug of coffee in the kitchen"><br>Morning coffee in the kitchen | <img src="docs/img/tending_veg.jpg" width="420" alt="Pip watering his vegetable beds"><br>Watering the vegetables |
+| <img src="docs/img/reading.jpg" width="420" alt="Pip reading by the little table"><br>An afternoon with a good book | <img src="docs/img/cooking.jpg" width="420" alt="Pip at the stove"><br>Cooking something for later |
+| <img src="docs/img/campfire.jpg" width="420" alt="Pip sitting by the campfire at night"><br>Evenings by the campfire | <img src="docs/img/tv_night.jpg" width="420" alt="Pip watching TV at night"><br>One more episode before bed |
+
+## ✨ What makes Pip, Pip
+
+- **He has his own life.** Pip gets hungry, tired and bored, and decides for himself what to do about it, in his living room, his kitchen and his garden.
+- **Talk to him: he remembers.** Your chats are saved and backed up, and he brings up things you told him weeks ago.
+- **Ask him to do things, or just click on them.** "Go to the garden", "put a record on", or click the stove and he'll cook.
+- **Every room sounds alive.** Birdsong, a crackling fire, bubbling pots, rain on the window, and his own little records.
+- **He asks for things.** A new book, a snack, a plant. Say yes and it appears in his home; he remembers what you said.
+- **Real weather outside his window**, if you'd like it (optional, approximate, never saved).
+- **He asks before going online.** Pip can look things up, but only after you say yes, every time.
+
+## 🏡 Meet the neighbours
+
+| | |
+|:---:|---|
+| <img src="docs/img/grandma_owl.png" width="72" alt=""> | **Grandma Owl** lives on the next hill. Knits, worries, and always sends too much cake. |
+| <img src="docs/img/neighbour_hedgehog.png" width="72" alt=""> | **Mr Bramble**, the hedgehog next door. Grumbles about Pip's weeds, secretly leaves him seeds. |
+| <img src="docs/img/cousin_traveller.png" width="72" alt=""> | **Cousin Wren** is always off somewhere, and sends postcards from places Pip has never heard of. |
+| <img src="docs/img/penpal_frog.png" width="72" alt=""> | **Fenwick**, Pip's pen pal from far away. Writes long, cheerful letters about absolutely nothing. |
+
+> The neighbours arrive with the mailbox update (see below).
+
+## 🌱 Coming soon
+
+These are planned, not in the app yet:
+
+- **Seasons:** blossom in spring, leaf piles in autumn, snow and cocoa in winter, following the real calendar.
+- **The mailbox:** letters and postcards from the neighbours, and you can write to Pip too.
+- **Pip's timeline:** his own little social feed about his day, with photos.
+
+## ⬇ Get Pip in 3 steps
 
 1. Download **PipCottage.exe** from the [latest release](https://github.com/razzerspark/pip-cottage/releases/latest).
-2. Double-click it. The first time, Pip shows a welcome screen that says exactly what it would
-   like to download, how big it is and where from, and **nothing is downloaded until you choose**:
-   - a brain sized for your PC (Qwen3.5 4B, 2B or 0.8B from Hugging Face, 0.5–2.7 GB), plus the
-     llama.cpp engine (about 25–40 MB from its official GitHub releases). It runs on your graphics
-     card if you have one, or on the processor if not;
-   - or **no brain**: Pip lives on simple instincts and nothing is downloaded.
-   If you already run [Ollama](https://ollama.com), Pip uses that and downloads nothing.
-3. Everything Pip downloads is checked against the SHA256 fingerprint published by its source,
-   and refused if it doesn't match.
+2. Windows may say *"Windows protected your PC"*. That's because the app isn't code-signed (certificates cost money every year). Click **More info → Run anyway**, or [check the download first](#checking-the-download).
+3. Choose a brain for Pip. **Nothing is downloaded until you choose**, and the screen tells you exactly what, how big, and from where:
+   - **Let Pip download his own** (easiest): a small AI model sized for your PC, 0.5–2.7 GB, using your graphics card if you have one.
+   - **Use [Ollama](https://ollama.com)** (best replies): if you have it, Pip finds it; if it has no models, Pip can download one through it for you.
+   - **No brain for now:** Pip lives on simple instincts.
 
-### "Windows protected your PC"?
-The .exe isn't code-signed yet (certificates cost money), so Windows warns about any unsigned
-download. Click **More info → Run anyway** if you trust it, or check it first:
-- Each release lists the SHA256 fingerprint of `PipCottage.exe`. In PowerShell:
-  `Get-FileHash .\PipCottage.exe` and compare.
-- The .exe is built by GitHub Actions straight from this source code, and GitHub signs a record of
-  that build. Anyone can verify it with the GitHub CLI:
+Stuck? The app has a **Help** page and a **Check my setup** button that tells you what's working and how to fix what isn't.
+
+## 🤖 Made with AI, openly
+
+Pip's Cottage was designed by **razzerspark** and built with **[Claude](https://www.anthropic.com/claude)** (Anthropic), which wrote most of the code; commits by "Claude" are exactly that. A human directs it, tests it and decides what ships. The art was designed by razzerspark, with help from AI image tools. Pip himself is an AI character, and he'll tell you so if you ask.
+
+Everything is open source, so you can read what it does before you run it. See [PRIVACY.md](PRIVACY.md) for everything the app connects to and stores.
+
+---
+
+## Checking the download
+
+- Each release lists the SHA256 fingerprint of `PipCottage.exe`. In PowerShell: `Get-FileHash .\PipCottage.exe` and compare.
+- The .exe is built by GitHub Actions straight from this source code, and GitHub signs a record of that build. Anyone can verify it with the GitHub CLI:
   `gh attestation verify PipCottage.exe --repo razzerspark/pip-cottage`
+- Everything Pip downloads for his brain is checked against the SHA256 fingerprint published by its source, and refused if it doesn't match.
 
-See [PRIVACY.md](PRIVACY.md) for everything the app connects to and stores.
+## Running Pip 24/7 on a home server
 
-## Running it on a server (24/7)
-
-### How updates work
-
-The container pulls the latest code from this repo every time it starts, and while running it
-checks GitHub every 5 minutes (`UPDATE_CHECK_MINUTES`). When `main` has new commits, Pip saves,
-exits, and Docker's restart policy brings it back on the new code. So updating Pip is just:
-push to `main`. Pip's life (memories, diary, `soul.md`)
-lives in the mounted `/data` folder on your server and is never in this repo.
-
-### Install on a Docker host (e.g. Unraid)
+Pip can also live on a Docker host (Unraid, a NAS, a Raspberry Pi 5) and you visit him from any browser, including your phone.
 
 ```bash
 docker build -t pip-cottage https://github.com/razzerspark/pip-cottage.git
@@ -59,39 +89,28 @@ docker run -d --name pip-cottage --restart unless-stopped -p 8787:8787 \
   -e LLM_BASE_URL=http://<your-ollama-pc>:11434/v1 -e LLM_MODEL=qwen3:8b pip-cottage
 ```
 
-Brain settings can also go in `/mnt/user/appdata/pip-cottage/settings.json`
-(e.g. `{"LLM_MODEL": "qwen3:8b"}`), which overrides the env vars after a restart.
+Brain settings can also go in `/mnt/user/appdata/pip-cottage/settings.json` (e.g. `{"LLM_MODEL": "qwen3:8b"}`), which overrides the env vars after a restart.
 
-## Making it yours
+**Updates:** the container pulls the latest code from this repo every time it starts, and checks GitHub every 5 minutes (`UPDATE_CHECK_MINUTES`). When `main` has new commits, Pip saves, exits, and Docker's restart policy brings him back on the new code. Pip's life (memories, diary, `soul.md`) lives in the mounted `/data` folder and is never in this repo.
 
-- **Personality:** edit `/mnt/user/appdata/pip-cottage/soul.md`, then restart the container.
-- **Name:** `CREATURE_NAME` / `OWNER_NAME` env vars.
-- **Smarter brain:** any OpenAI-compatible API works. For Claude through Nous Portal or OpenRouter,
-  set `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL` to that provider's values. One call happens
-  roughly every 3 minutes while it's awake (`LLM_DECIDE_EVERY`), plus chats, requests and diaries.
-- **Weather:** Pip's window shows the real weather outside. By default it finds a rough location
-  (about 10 km) from your internet connection; this is kept in memory only, never saved or displayed.
-  Set `WEATHER_LAT` / `WEATHER_LON` to pick a place yourself, or `WEATHER=off` to turn it off.
-- **Testing:** `TIME_SCALE=30` makes it live 30x faster.
-- **Reset its life:** stop the container and delete `world.json` in the data folder.
+### Making it yours
+
+- **Personality:** edit `soul.md` in the data folder (or Settings → Pip & you in the app).
+- **Names:** `CREATURE_NAME` / `OWNER_NAME`, or Settings → Pip & you.
+- **Smarter brain:** any OpenAI-compatible API works. Set `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL`.
+- **Weather:** by default a rough location (about 10 km) from your internet connection, kept in memory only. Set `WEATHER_LAT` / `WEATHER_LON` to pick a place, or `WEATHER=off`.
+- **Testing:** `TIME_SCALE=30` makes him live 30x faster.
+- **Reset his life:** stop the container and delete `world.json` in the data folder.
 
 ## How it works
 
 | File | Role |
 |---|---|
-| `app/world.py` | The rules: room, objects, needs, actions, requests, memories. Ticks every second. |
-| `app/brain.py` | The mind: LLM picks actions, chats, invents requests, writes the diary. Each call has a fallback. |
-| `app/main.py` | Runs the life loop, the API and the Discord webhook. Saves to `/data/world.json` every 20s. |
-| `app/static/index.html` | The pixel-art window: canvas room, chat, requests, diary, life log, gifts. |
+| `app/world.py` | The rules: rooms, objects, needs, actions, requests, memories. Ticks every second. |
+| `app/brain.py` | The mind: the LLM picks actions, chats, invents requests, writes the diary. Every call has a fallback. |
+| `app/intent.py` | Spots when you ask Pip to go somewhere or do something, so he always does it. |
+| `app/main.py` | The life loop and the API. Saves safely, with backups, every 20 s. |
+| `app/static/index.html` | The cottage: rooms, walking, lighting, sounds, chat, menu and settings. |
+| `desktop.py` | The Windows app: window, tray, splash, built-in brain and updates. |
 
-The LLM never edits the world directly. It only picks from options the world offers, so it can't
-break things. If the model is offline, Pip runs on simple instincts and its chat replies say so.
-
-Requests come from real wants: an empty food bowl, having read every book twice, or a random wish
-every few hours. Approved items appear in the room. Pip remembers what you said yes or no to.
-
-## Ideas for v2
-- Discord bot (not just a webhook) so you can chat and approve requests from Discord
-- Godot desktop .exe client that reads the same `/api/state`
-- More rooms and a garden, seasons
-- Friends: a second creature (or a friend's creature on their server) that visits
+The LLM never edits the world directly. It only picks from options the world offers, so it can't break things. If the brain is offline, Pip runs on simple instincts.
