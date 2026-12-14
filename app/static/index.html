@@ -13,6 +13,13 @@
   h1 { font-size:18px; margin:0 0 8px; display:flex; justify-content:space-between; align-items:baseline; }
   h1 small { color:var(--dim); font-size:12px; font-weight:normal; }
   canvas { width:100%; image-rendering:pixelated; border-radius:10px; border:2px solid var(--line); display:block; background:#000; }
+  .rooms { display:flex; gap:6px; margin-bottom:8px; align-items:center; flex-wrap:wrap; }
+  .roomtab { background:none; border:1px solid var(--line); color:var(--dim); padding:4px 10px; border-radius:6px; cursor:pointer; font:inherit; font-size:12px; }
+  .roomtab.on { background:var(--line); color:var(--text); }
+  .callhere { background:#3a2c18; border:1px solid #8a6a2a; color:#ffe2a0; padding:4px 10px; border-radius:6px; cursor:pointer; font:inherit; font-size:12px; display:none; }
+  .callhere:hover { background:#4a3920; }
+  .set input[type=range] { flex:none; width:200px; accent-color:var(--good); }
+  #where { color:var(--dim); font-size:12px; margin-left:6px; }
   .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; }
   .status { margin-top:10px; display:grid; grid-template-columns: 1fr 1fr; gap:6px 14px; }
   .bar { font-size:12px; color:var(--dim); }
@@ -32,7 +39,7 @@
   .msg.creature { align-self:flex-start; background:#33402f; }
   form { display:flex; gap:6px; margin-top:8px; }
   input, select { flex:1; background:#151120; border:1px solid var(--line); color:var(--text); padding:7px 9px; border-radius:6px; font:inherit; min-width:0; }
-  button.go { background:var(--acc); color:#221; border:0; border-radius:6px; padding:7px 12px; cursor:pointer; font:inherit; font-weight:bold; }
+  button.go, a.go { background:var(--acc); color:#221; border:0; border-radius:6px; padding:7px 12px; cursor:pointer; font:inherit; font-weight:bold; }
   .req { border:1px solid var(--line); border-radius:8px; padding:8px; margin-bottom:8px; }
   .req .item { color:var(--acc); }
   .req .st { font-size:12px; color:var(--dim); }
@@ -43,197 +50,834 @@
   .entry .when { color:var(--dim); font-size:12px; }
   .brain { font-size:12px; color:var(--dim); margin-top:8px; }
   .brain.err { color:var(--bad); }
+  .overlay { position:fixed; inset:0; background:rgba(12,10,18,.88); display:none; align-items:center; justify-content:center; z-index:10; padding:16px; overflow-y:auto; }
+  .overlay.on { display:flex; }
+  .modal { background:var(--panel); border:1px solid var(--line); border-radius:12px; max-width:640px; width:100%; padding:22px; }
+  .modal h2 { margin:0 0 6px; font-size:20px; }
+  .modal p { margin:8px 0; color:var(--dim); }
+  .modal p b, .modal .opt b { color:var(--text); }
+  .honest { border-left:3px solid var(--acc); padding:6px 10px; background:#1f1a2b; border-radius:4px; color:var(--text) !important; }
+  .opt { display:flex; gap:10px; align-items:flex-start; border:1px solid var(--line); border-radius:8px; padding:9px 10px; margin:6px 0; cursor:pointer; }
+  .opt input { margin-top:4px; flex:none; width:16px; height:16px; padding:0; accent-color:var(--acc); }
+  .opt:has(input:checked) { border-color:var(--acc); background:#2c2540; }
+  .opt small { color:var(--dim); display:block; }
+  .tag { background:var(--good); color:#122; font-size:11px; border-radius:6px; padding:0 6px; margin-left:6px; }
+  .modal a, .pane a { color:var(--acc); }
+  .choice { border:1px solid var(--line); border-radius:10px; padding:10px 14px; margin:10px 0; background:rgba(255,255,255,.02); }
+  .choice h3 { margin:2px 0 6px; font-size:15px; } .choice h3 .tag { vertical-align:middle; }
+  .tag.best { background:#7aa7e0; }
+  .btnlink { display:inline-block; text-decoration:none; }
+  .checks { list-style:none; padding:0; margin:8px 0; } .checks li { padding:6px 0; border-bottom:1px solid var(--line); }
+  .checks small { display:block; color:var(--dim); }
+  .help h3 { margin:16px 0 4px; } .help p, .help li { color:var(--dim); } .help b { color:var(--text); }
+  .fic { font-size:12px; color:var(--dim); border-left:3px solid var(--line); padding-left:8px; }
+  .write textarea, .addf textarea, .addf input, .friend input, .friend textarea { width:100%; box-sizing:border-box; background:#151120; color:var(--text);
+    border:1px solid var(--line); border-radius:6px; padding:7px; font:inherit; margin:3px 0; }
+  .write textarea { min-height:70px; }
+  .letter { display:flex; gap:10px; padding:8px; border:1px solid var(--line); border-radius:8px; margin:6px 0; cursor:pointer; }
+  .letter.unread { border-color:#f2c14e; } .letter img, .friend img { width:40px; height:40px; border-radius:8px; image-rendering:pixelated; flex:none; }
+  .letter .me, .friend .me { width:40px; height:40px; border-radius:8px; background:#2b2238; display:grid; place-items:center; flex:none; }
+  .letter .lt { flex:1; min-width:0; } .letter .kind, .friend .kind { font-size:11px; color:var(--dim); border:1px solid var(--line); border-radius:6px; padding:0 5px; }
+  .letter .when { font-size:11px; color:var(--dim); float:right; } .letter .dot { font-size:10px; background:#f2c14e; color:#221; border-radius:6px; padding:0 5px; }
+  .letter .peek { color:var(--dim); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .letter .paper { white-space:pre-wrap; background:#f3e8cf; color:#3a2a1a; border-radius:6px; padding:12px; margin-top:6px; font-family:Georgia, serif; line-height:1.5; }
+  .letter .react { font-size:12px; color:var(--dim); margin-top:5px; font-style:italic; }
+  .friend { display:flex; gap:10px; padding:6px 0; border-bottom:1px solid var(--line); } .friend .ff { flex:1; }
+  .addf summary { cursor:pointer; color:var(--acc); margin:10px 0; }
+  .bigbar { height:12px; background:#151120; border-radius:6px; overflow:hidden; margin:10px 0 4px; }
+  .bigbar span { display:block; height:100%; width:0; background:var(--acc); transition:width .5s; }
+  .row { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
+  .ghost { background:none; border:1px solid var(--line); color:var(--text); border-radius:6px; padding:7px 12px; cursor:pointer; font:inherit; }
+  .srcs { font-size:11px; margin-top:4px; } .srcs a { color:var(--acc); }
+  .ask { align-self:flex-start; background:#2c2540; border:1px solid var(--acc); border-radius:8px; padding:8px 10px; max-width:92%; font-size:13px; }
+  .ask .btns { display:flex; gap:6px; margin-top:6px; } .ask button { border:0; border-radius:6px; padding:5px 10px; cursor:pointer; font:inherit; }
+  .note { display:flex; gap:8px; justify-content:space-between; align-items:flex-start; border-bottom:1px dashed var(--line); padding:6px 0; }
+  .note button { flex:none; background:none; border:0; color:var(--dim); cursor:pointer; font:inherit; }
+  .note button:hover { color:var(--bad); }
+  .about h3 { font-size:14px; margin:14px 0 4px; color:var(--acc); }
+  .about p, .about li { color:var(--dim); margin:4px 0; }
+  .about code { color:var(--text); word-break:break-all; }
+  .menubtn { background:none; border:1px solid var(--line); color:var(--text); border-radius:6px; padding:2px 9px; cursor:pointer; font:inherit; margin-right:8px; }
+  #menu { z-index:20; }
+  .menu { background:var(--panel); border:1px solid var(--line); border-radius:14px; width:100%; max-width:720px; padding:24px; max-height:92vh; overflow-y:auto; }
+  .menu h2 { margin:0; font-size:26px; } .menu .sub { color:var(--dim); margin:4px 0 18px; font-size:12px; }
+  .mlist { display:flex; flex-direction:column; gap:8px; max-width:320px; }
+  .mlist button { text-align:left; font:inherit; font-size:16px; padding:11px 14px; border-radius:8px; border:1px solid var(--line); background:#2c2540; color:var(--text); cursor:pointer; }
+  .mlist button:hover { border-color:var(--acc); }
+  .mlist button.primary { background:var(--acc); color:#221; font-weight:bold; border:0; }
+  .set { display:flex; justify-content:space-between; gap:14px; align-items:center; padding:10px 0; border-bottom:1px dashed var(--line); }
+  .set .what small { display:block; color:var(--dim); }
+  .set input[type=text], .set select { flex:none; width:200px; }
+  .switch { flex:none; width:44px; height:24px; border-radius:12px; background:#151120; border:1px solid var(--line); position:relative; cursor:pointer; }
+  .switch::after { content:''; position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%; background:var(--dim); transition:.2s; }
+  .switch.on { background:var(--good); } .switch.on::after { left:22px; background:#fff; }
+  .switch.off-limits { opacity:.4; cursor:not-allowed; }
+  textarea.soul { width:100%; min-height:220px; background:#151120; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px; font:12px/1.45 ui-monospace, Consolas, monospace; }
+  .notes { white-space:pre-wrap; background:#151120; border-radius:6px; padding:8px; color:var(--dim); max-height:200px; overflow:auto; }
+  /* splash: the hills art, letterboxed over a blurred copy of itself so nothing is cropped */
+  #splash { position:fixed; inset:0; z-index:50; background:#0e0b14; overflow:hidden; transition:opacity .7s; }
+  #splash.gone { opacity:0; pointer-events:none; }
+  #splash .blur { position:absolute; inset:-40px; background:#2a3b2a center/cover no-repeat; filter:blur(28px) brightness(.55); }
+  #splash .art { position:absolute; inset:0; background:center/contain no-repeat; image-rendering:auto; }
+  #splash .shade-t { position:absolute; left:0; right:0; top:0; height:34%; background:linear-gradient(rgba(10,8,20,.72), rgba(10,8,20,0)); }
+  #splash .shade-b { position:absolute; left:0; right:0; bottom:0; height:26%; background:linear-gradient(rgba(10,8,20,0), rgba(10,8,20,.78)); }
+  #splash .title { position:absolute; top:5%; width:100%; text-align:center; color:#fff4d6; font:bold clamp(34px,6vw,76px)/1 ui-monospace, Consolas, monospace;
+                   letter-spacing:2px; text-shadow:0 4px 0 #6b3a1e, 0 0 24px rgba(0,0,0,.6); }
+  #splash .credit { position:absolute; top:calc(5% + clamp(44px,7.4vw,94px)); width:100%; text-align:center; color:#f3e3c0; font-size:clamp(12px,1.4vw,16px);
+                    text-shadow:0 2px 6px rgba(0,0,0,.8); }
+  #splash .bottom { position:absolute; left:50%; bottom:4%; transform:translateX(-50%); width:min(460px,70vw); text-align:center; }
+  #splash .bob { width:96px; height:96px; image-rendering:pixelated; display:block; margin:0 auto 4px; background:none; border:0; border-radius:0; }
+  #splash .bar { height:10px; border-radius:6px; background:rgba(0,0,0,.45); border:2px solid #f3e3c0; overflow:hidden; }
+  #splash .bar span { display:block; height:100%; width:0; background:#f2c14e; transition:width .4s; }
+  #splash .bar.wait span { width:30% !important; animation:slide 1.2s ease-in-out infinite alternate; }
+  #title-screen { z-index:40; background:#0e0b14 url(static/art/splash_screen.webp) center/cover no-repeat; }
+  #title-screen::before { content:''; position:absolute; inset:0; background:linear-gradient(rgba(10,8,20,.55), rgba(10,8,20,.75)); }
+  .title-box { position:relative; width:min(560px, 94vw); text-align:center; color:var(--text); }
+  .title-box .tt { font:bold clamp(34px,6vw,64px)/1 ui-monospace, Consolas, monospace; color:#fff4d6; text-shadow:0 4px 0 #6b3a1e; }
+  .title-box .tt.small { font-size:34px; } .title-box .tc { color:#f3e3c0; margin:8px 0 26px; }
+  .title-box p { color:#e8dcc8; text-align:left; } .title-box .safe { border-left:3px solid var(--good); padding-left:10px; }
+  .tmenu { display:flex; flex-direction:column; gap:10px; width:min(380px, 90vw); margin:0 auto; }
+  .tmenu button, .trow button, .save button { background:rgba(29,23,38,.92); color:var(--text); border:1px solid var(--line); border-radius:12px; padding:12px 16px; font:inherit; font-size:16px; cursor:pointer; text-align:left; }
+  .tmenu button small { display:block; color:var(--dim); font-size:12px; margin-top:2px; }
+  .tmenu button.primary, .trow button.primary, .save button.primary { background:var(--acc); color:#221; border-color:transparent; font-weight:bold; }
+  .tmenu button.primary small { color:#5a4520; } .tmenu button:disabled { opacity:.5; cursor:default; }
+  .trow { display:flex; gap:10px; justify-content:center; margin-top:14px; }
+  .title-box input { width:100%; margin:6px 0; }
+  .saves { display:flex; flex-direction:column; gap:8px; max-height:52vh; overflow-y:auto; text-align:left; }
+  .save { display:flex; gap:12px; align-items:center; background:rgba(29,23,38,.92); border:1px solid var(--line); border-radius:12px; padding:8px; }
+  .save img, .save .noimg { width:120px; height:80px; border-radius:8px; object-fit:cover; image-rendering:pixelated; background:#2b2238; display:grid; place-items:center; font-size:30px; flex:none; }
+  .save .si { flex:1; min-width:0; } .save small { display:block; color:var(--dim); font-size:11px; }
+  @keyframes slide { from { margin-left:0 } to { margin-left:70% } }
+  #splash .msg { color:#f3e3c0; font-size:13px; margin-top:8px; text-shadow:0 2px 6px rgba(0,0,0,.8); min-height:1.2em; }
+
+  /* ---- the layout: big game, slim top bar, overlays on the game, a side panel that folds away ---- */
+  html, body { height:100%; } body { overflow:hidden; }
+  .app { height:100vh; display:flex; flex-direction:column; }
+  .top { height:46px; flex:none; display:flex; align-items:center; gap:10px; padding:0 14px; border-bottom:1px solid var(--line); background:#16111e; }
+  .top .name { font-weight:bold; font-size:16px; }
+  .top .info { margin-left:auto; color:var(--dim); display:flex; gap:12px; align-items:center; font-size:13px; }
+  .chip { border:1px solid var(--line); border-radius:12px; padding:2px 10px; background:none; color:var(--dim); font:inherit; font-size:12px; }
+  .chip.warn { border-color:var(--bad); color:var(--bad); cursor:pointer; }
+  .ib { width:32px; height:32px; flex:none; border-radius:8px; border:1px solid var(--line); display:grid; place-items:center; background:none; color:var(--text); font-size:15px; cursor:pointer; padding:0; }
+  .ib:hover { background:#2a2238; }
+  .main { flex:1; display:flex; min-height:0; }
+  .stage { flex:1; min-width:0; display:flex; align-items:center; justify-content:center; padding:12px; }
+  .game { position:relative; display:inline-block; line-height:0; max-width:100%; }
+  .game canvas { width:auto; height:auto; max-width:100%; max-height:calc(100vh - 46px - 26px); border-radius:12px; border:2px solid var(--line); }
+  .rooms { position:absolute; top:10px; left:10px; right:10px; display:flex; gap:6px; flex-wrap:wrap; line-height:1.3; margin:0; pointer-events:none; }
+  .rooms > * { pointer-events:auto; }
+  .roomtab { background:rgba(20,15,28,.78); border:1px solid rgba(255,255,255,.15); color:var(--text); border-radius:10px; padding:5px 10px; font-size:12px; backdrop-filter:blur(4px); }
+  .roomtab.on { background:rgba(242,193,78,.92); color:#221; border-color:transparent; }
+  #where { color:#fff; font-size:12px; background:rgba(20,15,28,.7); border-radius:10px; padding:5px 10px; }
+  #where:empty { display:none; }
+  .callhere { border-radius:10px; padding:5px 10px; }
+  .status { position:absolute; left:10px; bottom:10px; line-height:1.35; background:rgba(20,15,28,.82); border:1px solid rgba(255,255,255,.12); border-radius:12px;
+            padding:8px 12px; backdrop-filter:blur(4px); min-width:280px; max-width:60%; margin:0; display:block; }
+  .status .doing { color:var(--text); margin-bottom:6px; font-size:13px; } .status .doing b { color:var(--acc); }
+  .needs { display:flex; gap:10px; } .need { flex:1; } .need small { color:var(--dim); font-size:10px; }
+  .nb { height:5px; border-radius:3px; background:#0007; overflow:hidden; } .nb span { display:block; height:100%; transition:width .8s; }
+  .status .food { color:var(--dim); font-size:11px; margin-top:5px; }
+  .side { width:390px; flex:none; border-left:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; min-height:0; }
+  .side .tabs { display:flex; gap:0; margin:0; border-bottom:1px solid var(--line); flex-wrap:nowrap; }
+  .side .tabs button { flex:1; background:none; border:0; border-bottom:2px solid transparent; border-radius:0; color:var(--dim); padding:11px 4px; }
+  .side .tabs button.on { color:var(--text); border-color:var(--acc); background:none; }
+  .side .tabs .collapse { flex:none; width:40px; }
+  .sub { display:none; gap:4px; padding:8px 10px 0; flex-wrap:wrap; } .sub.on { display:flex; }
+  .sub button { background:none; border:1px solid var(--line); color:var(--dim); padding:3px 9px; border-radius:10px; cursor:pointer; font:inherit; font-size:12px; }
+  .sub button.on { background:var(--line); color:var(--text); }
+  .side .pane { flex:1; min-height:0; height:auto; padding:10px 12px; overflow-y:auto; }
+  .side .pane.on { display:flex; flex-direction:column; } .side .pane.on:not(#p-chat) { display:block; }
+  #chatlog { flex:1; height:auto; min-height:0; gap:8px; }
+  .msg { padding:8px 11px; border-radius:12px; max-width:86%; }
+  .msg.creature { display:flex; gap:8px; align-items:flex-start; }
+  .msg.creature .av { width:26px; height:26px; border-radius:50%; background:#7aa7e0; image-rendering:pixelated; flex:none; }
+  .msg .txt { white-space:pre-wrap; }
+  #chatform { margin-top:8px; }
+  .strip { display:none; }
+  body.collapsed .side { width:46px; } body.collapsed .side > :not(.strip) { display:none !important; }
+  body.collapsed .strip { display:flex; flex-direction:column; align-items:center; gap:10px; padding-top:10px; }
+  @media (max-width:860px){ body { overflow:auto; } .app { height:auto; } .main { flex-direction:column; } .side { width:auto; height:70vh; border-left:0; border-top:1px solid var(--line); }
+    .game canvas { max-height:none; } .status { position:static; max-width:none; border-radius:0 0 12px 12px; } }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <div>
-    <h1><span id="title">the cottage</span><small id="clock"></small></h1>
-    <canvas id="c" width="576" height="384"></canvas>
-    <div class="card status">
-      <div class="doing">mood: <b id="mood">…</b> · <span id="label">…</span></div>
-      <div class="bar">energy<div><span id="b-energy" style="background:#7aa7e0"></span></div></div>
-      <div class="bar">fullness<div><span id="b-hunger" style="background:#e0a96d"></span></div></div>
-      <div class="bar">fun<div><span id="b-fun" style="background:#c58be0"></span></div></div>
-      <div class="bar">company<div><span id="b-social" style="background:#7bc47f"></span></div></div>
-      <div class="doing" id="foodline"></div>
-    </div>
-    <div class="brain" id="brain"></div>
-  </div>
-  <div class="card">
-    <div class="tabs">
-      <button data-t="chat" class="on">chat</button>
-      <button data-t="req">requests<span class="badge" id="reqn" style="display:none"></span></button>
-      <button data-t="diary">diary</button>
-      <button data-t="log">life log</button>
-      <button data-t="gift">gift</button>
-    </div>
-    <div class="pane on" id="p-chat">
-      <div id="chatlog"></div>
-      <form id="chatform"><input id="chatin" placeholder="say something…" autocomplete="off"><button class="go">say</button></form>
-    </div>
-    <div class="pane" id="p-req"></div>
-    <div class="pane" id="p-diary"></div>
-    <div class="pane" id="p-log"></div>
-    <div class="pane" id="p-gift">
-      <p style="color:var(--dim)">Surprise them with something. It appears in the cottage straight away.</p>
-      <form id="giftform" style="flex-direction:column">
-        <select id="giftkind">
-          <option value="food">food (refills the bowl)</option><option value="book">book (give it a title)</option>
-          <option value="toy">toy</option><option value="plant">plant</option>
-          <option value="lamp">lamp</option><option value="decoration">decoration</option>
-        </select>
-        <input id="giftname" placeholder="what is it? e.g. a tiny red ball">
-        <button class="go">give</button>
-      </form>
-    </div>
-  </div>
+<div id="splash"><div class="blur"></div><div class="art"></div><div class="shade-t"></div><div class="shade-b"></div>
+  <div class="title">Pip's Cottage</div>
+  <div class="credit">by razzerspark · built with Claude</div>
+  <div class="bottom"><canvas class="bob" width="64" height="64"></canvas><div class="bar"><span></span></div><div class="msg">Opening the cottage…</div></div></div>
+<div class="app">
+  <header class="top">
+    <button class="ib" id="openmenu" title="Menu (Esc)">☰</button><span class="name" id="title">Pip's Cottage</span>
+    <div class="info"><span id="clock"></span><span class="chip" id="seasonchip"></span><span class="chip" id="wxchip" style="display:none"></span>
+      <button class="chip warn" id="brainpill" style="display:none" title="Pip's brain needs a look">⚠ brain</button>
+      <button class="ib" id="mute" title="Sound on: click or press M to mute">🔊</button></div>
+  </header>
+  <main class="main">
+    <section class="stage"><div class="game">
+      <canvas id="c" width="1448" height="1086" title=""></canvas>
+      <div class="rooms"><button class="roomtab" data-room="living">🛋 Living room</button><button class="roomtab" data-room="kitchen">🍳 Kitchen</button>
+        <button class="roomtab" data-room="garden">🌳 Garden</button><button class="roomtab follow on" data-room="follow">👁 Follow Pip</button>
+        <span id="where"></span><button class="callhere" id="callhere">Call Pip here</button></div>
+      <div class="status">
+        <div class="doing"><span id="pipname">Pip</span> is <b id="mood">…</b> · <span id="label">…</span></div>
+        <div class="needs">
+          <div class="need"><small>energy</small><div class="nb"><span id="b-energy" style="background:#7aa7e0"></span></div></div>
+          <div class="need"><small>fullness</small><div class="nb"><span id="b-hunger" style="background:#e0a96d"></span></div></div>
+          <div class="need"><small>fun</small><div class="nb"><span id="b-fun" style="background:#c58be0"></span></div></div>
+          <div class="need"><small>company</small><div class="nb"><span id="b-social" style="background:#7bc47f"></span></div></div>
+        </div>
+        <div class="food" id="foodline"></div>
+      </div>
+    </div></section>
+    <aside class="side">
+      <div class="strip"><button class="ib" data-open="chat" title="Chat">💬</button><button class="ib" data-open="mail" title="Mail">✉</button><button class="ib" data-open="log" title="Pip's life">📖</button></div>
+      <div class="tabs">
+        <button data-t="chat" class="on">Chat</button>
+        <button data-t="mail">Mail<span class="badge" id="mailn" style="display:none"></span></button>
+        <button data-t="life">Pip's life<span class="badge" id="reqn" style="display:none"></span></button>
+        <button class="collapse" id="collapse" title="Hide this panel for a bigger view">⟩</button>
+      </div>
+      <div class="sub" id="lifebar"><button data-t="log">life log</button><button data-t="req">requests<span class="badge" id="reqn2" style="display:none"></span></button><button data-t="diary">diary</button><button data-t="mem">memories</button></div>
+      <div class="pane on" id="p-chat">
+        <div id="chatlog"></div>
+        <form id="chatform"><button type="button" class="ib" id="giftbtn" title="Give Pip a gift">🎁</button><input id="chatin" placeholder="say something…" autocomplete="off"><button class="go">say</button></form>
+      </div>
+      <div class="pane" id="p-req"></div>
+      <div class="pane" id="p-mem"></div>
+      <div class="pane" id="p-diary"></div>
+      <div class="pane" id="p-mail"></div>
+      <div class="pane" id="p-log"></div>
+      <div class="pane about" id="p-about"></div>
+      <div class="pane" id="p-gift">
+        <p style="color:var(--dim)">Surprise Pip with something. It appears in his home straight away.</p>
+        <form id="giftform" style="flex-direction:column">
+          <select id="giftkind">
+            <option value="food">food (refills the bowl)</option><option value="book">book (give it a title)</option>
+            <option value="toy">toy</option><option value="plant">plant</option>
+            <option value="lamp">lamp</option><option value="decoration">decoration</option>
+          </select>
+          <input id="giftname" placeholder="what is it? e.g. a tiny red ball">
+          <button class="go">give</button>
+        </form>
+      </div>
+      <div class="brain" id="brain" hidden></div>
+    </aside>
+  </main>
 </div>
+<div class="overlay" id="title-screen"><div class="title-box" id="title-box"></div></div>
+<div class="overlay" id="menu"><div class="menu" id="menubox"></div></div>
+<div class="overlay" id="setup"><div class="modal" id="setupbox"></div></div>
 <script>
-const T = 48, P = 3;               // tile size, art pixel size (16x16 art per tile)
-const cv = document.getElementById('c'), g = cv.getContext('2d');
-let S = null, pos = null, lastChatLen = -1, tab = 'chat';
+// ---------- Pip's home: living room, kitchen and garden (George's art) ----------
+const cv = document.getElementById('c'); let g = cv.getContext('2d');
+let S = null, lastChatLen = -1, tab = 'chat';
+const img = src => { const i = new Image(); i.src = src; return i; };
+const SPR = {};
+for (const n of ['idle','curious','delighted','thinking','reading','listening_to_music','watching_tv','sleeping',
+                 'walking_right_01','walking_right_02','walking_right_03','walking_right_04',
+                 'pip_eating','pip_watering','pip_drawing','pip_reading_letter','pip_raking','pip_holding_mug',
+                 ...[1,2,3,4].flatMap(i => [`walking_down_0${i}`, `walking_up_0${i}`])]) SPR[n] = img(`static/sprites/${n}.png`);
+const SPRITE_META = {"curious":{"bottom":53,"feet_x":30.7},"delighted":{"bottom":52,"feet_x":31.2},"idle":{"bottom":52,"feet_x":31.2},
+  "listening_to_music":{"bottom":49,"feet_x":33.5},"reading":{"bottom":52,"feet_x":31.1},"sleeping":{"bottom":46,"feet_x":31.1},
+  "thinking":{"bottom":52,"feet_x":30.9},"walking_right_01":{"bottom":51,"feet_x":30.9},"walking_right_02":{"bottom":52,"feet_x":29.7},
+  "walking_right_03":{"bottom":52,"feet_x":29.3},"walking_right_04":{"bottom":51,"feet_x":32.6},"watching_tv":{"bottom":55,"feet_x":33.1}};
+for (const n of ['pip_eating','pip_watering','pip_drawing','pip_reading_letter','pip_raking','pip_holding_mug',
+                 ...[1,2,3,4].flatMap(i => [`walking_down_0${i}`, `walking_up_0${i}`])]) SPRITE_META[n] = {bottom: 52, feet_x: 31.2};
 
-function hash(s){ let h=0; for (const ch of s) h=(h*31+ch.charCodeAt(0))|0; return Math.abs(h); }
-function hue(s, l=60){ return `hsl(${hash(s)%360} 65% ${l}%)`; }
-function px(tx, ty, x, y, w, h, col){ g.fillStyle = col; g.fillRect(tx*T + x*P, ty*T + y*P, w*P, h*P); }
+// Every room studied from its art: where the floor is, the footprint of every piece of furniture he must walk
+// around, where each activity happens (his FEET position), and how the rooms connect.
+const R = {
+  living: { name: 'Living room', img: img('static/cottage.webp'), w: 1448, h: 1086, scale: 2.5,
+    walk: {x1: 70, x2: 1385, y1: 490, y2: 1025},
+    zones: [{x1: 1115, x2: 1400, y1: 630, y2: 785},   // side table + book pile
+            {x1: 190, x2: 325, y1: 805, y2: 900}],    // food bowl
+    spots: { eat: {x: 360, y: 884}, watch: {x: 521, y: 612}, read: {x: 1078, y: 768}, listen: {x: 1345, y: 530},
+             gaze: {x: 700, y: 505}, water: {x: 905, y: 505}, draw: {x: 1290, y: 846}, sleep: {x: 720, y: 690} },
+    doors: { kitchen: {inside: {x: 80, y: 700}, outside: {x: -90, y: 700}},
+             garden:  {inside: {x: 720, y: 1020}, outside: {x: 720, y: 1180}} } },
+  kitchen: { name: 'Kitchen', img: img('static/kitchen.webp'), w: 1536, h: 1024, scale: 2.2,
+    walk: {x1: 75, x2: 1480, y1: 565, y2: 945},
+    zones: [{x1: 478, x2: 1042, y1: 628, y2: 858},    // dining table + both chairs
+            {x1: 1262, x2: 1500, y1: 550, y2: 772},   // glass-front cabinet
+            {x1: 195, x2: 322, y1: 852, y2: 932}],    // food bowl
+    spots: { cocoa: {x: 1150, y: 588}, fridge: {x: 268, y: 590}, wash: {x: 528, y: 588}, cook: {x: 922, y: 592}, coffee: {x: 1150, y: 588},
+             dine: {x: 760, y: 912}, eat: {x: 362, y: 905} },
+    doors: { living: {inside: {x: 105, y: 790}, outside: {x: -90, y: 790}} } },
+  garden: { name: 'Garden', img: img('static/garden.webp'), w: 1536, h: 1024, scale: 1.9,
+    walk: {x1: 60, x2: 1480, y1: 382, y2: 866},
+    zones: [{x1: 30, x2: 168, y1: 290, y2: 410},      // flowers + light pole, top left
+            {x1: 50, x2: 248, y1: 402, y2: 528},      // armchair + stump table
+            {x1: 248, x2: 382, y1: 440, y2: 535},     // fire pit stones (he can sit just behind it)
+            {x1: 408, x2: 528, y1: 405, y2: 505},     // log bench
+            {x1: 495, x2: 752, y1: 452, y2: 602},     // bush + rocks
+            {x1: 570, x2: 882, y1: 290, y2: 404},     // flower bed under the cottage window
+            {x1: 985, x2: 1215, y1: 290, y2: 408},    // planter + barrels
+            {x1: 1210, x2: 1480, y1: 90, y2: 408},    // greenhouse (he stands at its door)
+            {x1: 55, x2: 378, y1: 552, y2: 885},      // pond (west) + waterfall rocks
+            {x1: 378, x2: 645, y1: 698, y2: 885},     // pond (south); the dock above it is walkable
+            {x1: 545, x2: 640, y1: 590, y2: 700},     // cattails + lantern post by the dock
+            {x1: 952, x2: 1328, y1: 452, y2: 692},    // raised vegetable beds + lanterns
+            {x1: 1348, x2: 1495, y1: 405, y2: 652},   // sunflower bed
+            {x1: 1338, x2: 1458, y1: 638, y2: 798},   // beehive
+            {x1: 1222, x2: 1338, y1: 706, y2: 795},   // white flowers
+            {x1: 945, x2: 1495, y1: 782, y2: 885},    // shrubs + lavender along the fence
+            {x1: 636, x2: 708, y1: 688, y2: 885},     // arch, left post
+            {x1: 832, x2: 898, y1: 688, y2: 885},     // arch, right post
+            {x1: 930, x2: 992, y1: 742, y2: 786}],    // the mailbox post
+    nav: [{x: 395, y: 398}, {x: 395, y: 546}, {x: 330, y: 400}, {x: 540, y: 425}],   // the gap between fire pit and bench
+    spots: { campfire: {x: 316, y: 432}, pond: {x: 462, y: 652}, tend: {x: 1140, y: 716}, flowers: {x: 726, y: 420},
+             rake: {x: 790, y: 660}, plant: {x: 1100, y: 716}, mail: {x: 1035, y: 760},
+             bees: {x: 1180, y: 742}, greenhouse: {x: 1322, y: 418}, stargaze: {x: 800, y: 560} },
+    doors: { living: {inside: {x: 930, y: 400}, outside: {x: 930, y: 384}, fade: true} } },
+};
+// the garden changes with the seasons (same layout, so Pip's paths never change); the vegetables grow on top
+const SEASON_IMG = {}; for (const k of ['spring','summer','autumn','winter']) SEASON_IMG[k] = img(`static/art/garden_${k}.webp`);
+const VEG = [null, 1, 2, 3, 4].map(i => i && img(`static/art/veg_stage${i}.png`));
+const season = () => (S && S.season) || 'summer';
+const MAILBOX = {empty: img('static/art/mailbox_empty.png'), full: img('static/art/mailbox_new_mail.png')};
+function drawMailbox(){                                    // stands by the gate path; the flag goes up when there's post
+  const m = S.mail && S.mail.unread_pip ? MAILBOX.full : MAILBOX.empty;
+  if (m.complete && m.naturalWidth){ g.imageSmoothingEnabled = false; g.drawImage(m, 960 - 47, 780 - 128, 94, 128); }
+}
+const NEXT = (from, to) => from === to ? to : (from === 'living' ? to : 'living');   // the living room is the hub
+let view = null, follow = true;   // which room is on screen; follows Pip unless you pick one
 
 function wxKind(){
   const c = S.weather ? S.weather.code : 0;
   if (c >= 95) return 'storm'; if (c >= 71 && c <= 77) return 'snow';
   if (c >= 51) return 'rain'; if (c === 45 || c === 48) return 'fog'; if (c >= 2) return 'cloud'; return 'clear';
 }
-function skyColor(hr){
-  if (hr < 5 || hr >= 21) return '#141a3a';
-  if (hr < 7) return '#c97b6b';
-  if (hr < 18) return '#8fc9ef';
-  if (hr < 20) return '#e59a5c';
-  return '#3a3466';
+const isNight = () => S.time.hour >= 20 || S.time.hour < 7;
+const isDusk = () => S.time.hour >= 18 && S.time.hour < 20;
+function hash(s){ let h=0; for (const ch of s) h=(h*31+ch.charCodeAt(0))|0; return Math.abs(h); }
+function hue(s, l=60){ return `hsl(${hash(s)%360} 65% ${l}%)`; }
+function glow(x, y, r, col, op='lighter'){
+  if (r <= 0) return;
+  g.save(); g.globalCompositeOperation = op;
+  const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(x - r, y - r, r*2, r*2); g.restore();
+}
+// living-room art reference points (tv screen, window glass, bulbs...)
+const ART = {
+  tv: [466, 286, 113, 73], window: [610, 132, 112, 81], lantern: [652, 357], candle: [1268, 612],
+  record: [1352, 300], bowlFood: [256, 838],
+  bulbs: [[178,167],[245,191],[310,194],[387,177],[1047,165],[1111,189],[1175,196],[1239,189],[1303,165]],
+};
+const BUILT_IN = new Set(['bed','window','bookshelf','desk','food_bowl','tv','radio']);
+const TW = 1448 / 12, FLOOR_Y = 420, RH = (1060 - 420) / 6;      // living-room grid, for gifts
+const tileX = tx => tx * TW + TW / 2;
+const footY = ty => FLOOR_Y + (ty - 2) * RH + RH * 0.78;
+const GP = 6;
+function px(tx, ty, x, y, w, h, col){ g.fillStyle = col; g.fillRect(tileX(tx) - 8*GP + x*GP, footY(ty) - 16*GP + y*GP, w*GP, h*GP); }
+// Gifts go in proper places in the living room: toys and lamps on clear floor, plants by the wall, pictures on the
+// wall. Each one also becomes something Pip walks around.
+const GIFT_SLOTS = {
+  toy:        [{x: 600, y: 880}, {x: 880, y: 905}, {x: 470, y: 975}, {x: 1060, y: 960}],
+  plant:      [{x: 1000, y: 545}, {x: 175, y: 560}, {x: 1235, y: 560}, {x: 400, y: 540}],
+  lamp:       [{x: 160, y: 700}, {x: 1000, y: 985}, {x: 560, y: 545}],
+  decoration: [{x: 880, y: 170, wall: true}, {x: 1210, y: 215, wall: true}, {x: 380, y: 150, wall: true}, {x: 230, y: 215, wall: true}],
+};
+const BASE_ZONES = R.living.zones.slice();
+let giftKey = '';
+function giftPlaces(){
+  const gifts = S.objects.filter(o => !BUILT_IN.has(o.kind) && !(o.kind === 'plant' && o.name === 'Little fern'));
+  const used = {}, out = [];
+  for (const o of gifts){
+    const k = GIFT_SLOTS[o.kind] ? o.kind : 'decoration', i = used[k] = (used[k] || 0) + 1, slot = GIFT_SLOTS[k][i - 1];
+    if (slot) out.push({o, ...slot});                   // more gifts than places: the newest ones wait in the cupboard
+  }
+  const key = out.map(p => p.o.id).join();
+  if (key !== giftKey){                                  // floor gifts become things to walk around
+    giftKey = key;
+    R.living.zones = BASE_ZONES.concat(out.filter(p => !p.wall).map(p => ({x1: p.x - 42, x2: p.x + 42, y1: p.y - 55, y2: p.y + 12})));
+    walker.goal = null;
+  }
+  return out;
+}
+function drawGiftAt(o, fx, fy){
+  g.save(); g.translate(fx, fy); g.scale(1.5, 1.5); g.translate(-tileX(0), -footY(0)); drawGift(o, 0, 0); g.restore();   // feet on (fx, fy), a bit bigger
+}
+function drawGift(o, gx, gy){
+  const x = gx ?? o.x, y = gy ?? o.y;
+  switch(o.kind){
+    case 'toy': px(x,y,5,9,6,6,hue(o.name)); px(x,y,6,10,2,2,'rgba(255,255,255,.6)'); break;
+    case 'lamp': {
+      if (isNight()){ glow(tileX(x), footY(y) - 11*GP, 140, 'rgba(255,210,120,.35)'); }
+      px(x,y,7,7,2,8,'#6b6b6b'); px(x,y,5,14,6,2,'#555'); px(x,y,4,2,8,5, isNight()? '#ffd88a':'#e8c27a'); break; }
+    case 'plant': {
+      const m = o.meta || {}, gr = Math.min(1,(m.growth||0)/60), lc = (m.water||50) < 25 ? '#9a9a4a' : '#4f9a52', hgt = 3 + Math.round(gr*7);
+      px(x,y,5,11,6,5,'#b8643a'); px(x,y,4,10,8,2,'#cf7447'); px(x,y,7,10-hgt,2,hgt,lc);
+      px(x,y,4,9-Math.round(hgt/2),3,2,lc); px(x,y,9,8-Math.round(hgt/2),3,2,lc); break; }
+    default:
+      px(x,y,3,3,10,10,'#c9a86a'); px(x,y,4,4,8,8,hue(o.name,45)); px(x,y,6,6,4,4,hue(o.name+'x',70)); px(x,y,7,13,2,3,'#6b4a2e');
+  }
+}
+function glow(x, y, r, col, op='lighter'){
+  g.save(); g.globalCompositeOperation = op;
+  const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(x - r, y - r, r*2, r*2); g.restore();
 }
 
-function drawRoom(){
-  const {w, h, floor_top} = S.room;
-  for (let y=0; y<h; y++) for (let x=0; x<w; x++){
-    if (y < floor_top){
-      px(x,y,0,0,16,16, y===0 ? '#4f3f63' : '#5b4a72');
-      px(x,y,0,(y===0?15:0),16,1,'#463858');
-      if (y === floor_top-1) px(x,y,0,14,16,2,'#3b2f4d');
-      if ((x+y)%3===0) px(x,y,6,6,1,1,'#6a5884');
-    } else {
-      px(x,y,0,0,16,16, (y%2)? '#8a5a3b' : '#83553a');
-      px(x,y,0,15,16,1,'#6e462e');
-      px(x,y,(x*7+y*3)%16,0,1,15,'#744a31');
+function drawWindow(t){
+  const [x, y, w, h] = ART.window, k = wxKind();
+  if (isNight()){
+    g.fillStyle = '#141a3a'; g.fillRect(x, y, w, h);
+    g.fillStyle = '#fff'; for (const [sx, sy] of [[.2,.25],[.7,.2],[.45,.6],[.85,.7],[.1,.8]]) g.fillRect(x+sx*w, y+sy*h, 3, 3);
+    g.fillStyle = '#f4f0c8'; g.fillRect(x + w*.72, y + h*.35, 10, 10);
+  } else if (k === 'rain' || k === 'storm' || k === 'fog'){ g.fillStyle = 'rgba(110,125,145,.75)'; g.fillRect(x, y, w, h); }
+  else if (isDusk()){ g.fillStyle = 'rgba(229,140,80,.45)'; g.fillRect(x, y, w, h); }
+  const tt = t / 70;
+  if (k === 'rain' || k === 'storm'){ g.fillStyle = '#9fc4ff'; for (let i=0;i<14;i++){ g.fillRect(x + ((i*37 + tt*3) % w), y + ((i*23 + tt*9) % h), 2, 8); } }
+  if (k === 'snow'){ g.fillStyle = '#fff'; for (let i=0;i<14;i++){ g.fillRect(x + ((i*37 + tt) % w), y + ((i*23 + tt*2) % h), 3, 3); } }
+  if (k === 'storm' && (Math.floor(t/100) % 45) === 0){ g.fillStyle = 'rgba(255,251,224,.8)'; g.fillRect(x, y, w, h); }
+  // the window frame cross, redrawn so weather sits "behind" it
+  g.fillStyle = '#f3dcb0'; g.fillRect(x + w/2 - 4, y, 8, h); g.fillRect(x, y + h/2 - 3, w, 6);
+}
+
+function drawTV(t){
+  if (!(S.creature.action === 'watch' && S.creature.phase === 'do')) return;
+  const [x, y, w, h] = ART.tv, cell = 5;
+  g.fillStyle = '#6f7888'; g.fillRect(x, y, w, h);
+  for (let i = 0; i < 220; i++){ const v = 80 + Math.floor(Math.random()*170);
+    g.fillStyle = `rgb(${v},${v},${v+14})`; g.fillRect(x + Math.floor(Math.random()*w/cell)*cell, y + Math.floor(Math.random()*h/cell)*cell, cell, cell); }
+  const band = y + ((t/12) % h); g.fillStyle = 'rgba(235,240,255,.45)'; g.fillRect(x, band, w, 6);
+  if (Math.random() < .03){ g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(x, y, w, h); }
+  glow(x + w/2, y + h/2, 120, 'rgba(140,170,255,.18)');
+}
+
+
+// ---------- walking: around furniture, through doors, between rooms ----------
+const inZone = (room, p, pad=0) => R[room].zones.find(z => p.x > z.x1-pad && p.x < z.x2+pad && p.y > z.y1-pad && p.y < z.y2+pad);
+function clampWalk(room, p){
+  const W = R[room].walk, q = {x: Math.min(W.x2, Math.max(W.x1, p.x)), y: Math.min(W.y2, Math.max(W.y1, p.y))};
+  const z = inZone(room, q, 10);
+  if (!z) return q;
+  const opts = [{x: z.x1-22, y: q.y}, {x: z.x2+22, y: q.y}, {x: q.x, y: z.y1-22}, {x: q.x, y: z.y2+22}]
+    .filter(o => o.x >= W.x1 && o.x <= W.x2 && o.y >= W.y1 && o.y <= W.y2 && !inZone(room, o, 4));
+  opts.sort((a,b) => Math.hypot(a.x-q.x,a.y-q.y) - Math.hypot(b.x-q.x,b.y-q.y));
+  return opts[0] || q;
+}
+const blocked = (room, a, b) => { for (let i = 1; i < 24; i++){ const t = i/24; if (inZone(room, {x: a.x+(b.x-a.x)*t, y: a.y+(b.y-a.y)*t})) return true; } return false; };
+function route(room, from, to){
+  if (!blocked(room, from, to)) return [to];
+  // corners of every footprint (pushed clear of all furniture) as waypoints; shortest path through them
+  const W = R[room].walk;
+  const nodes = [...(R[room].nav || [])];
+  for (const z of R[room].zones) for (const c of [{x:z.x1-26,y:z.y1-26},{x:z.x2+26,y:z.y1-26},{x:z.x1-26,y:z.y2+26},{x:z.x2+26,y:z.y2+26}])
+    if (c.x >= W.x1 - 30 && c.x <= W.x2 + 30 && c.y >= W.y1 - 40 && c.y <= W.y2 + 40 && !inZone(room, c, 4)) nodes.push(c);
+  const pts = [from, ...nodes, to], n = pts.length, dist = Array(n).fill(Infinity), prev = Array(n).fill(-1), done = Array(n).fill(false);
+  dist[0] = 0;
+  for (let k = 0; k < n; k++){
+    let u = -1; for (let i = 0; i < n; i++) if (!done[i] && (u < 0 || dist[i] < dist[u])) u = i;
+    if (u < 0 || dist[u] === Infinity) break; done[u] = true;
+    for (let v = 0; v < n; v++) if (!done[v] && !blocked(room, pts[u], pts[v])){
+      const d = dist[u] + Math.hypot(pts[u].x-pts[v].x, pts[u].y-pts[v].y);
+      if (d < dist[v]){ dist[v] = d; prev[v] = u; }
     }
   }
-  // rug
-  for (let x=4; x<8; x++) for (let y=4; y<6; y++){ px(x,y,0,0,16,16,'#7b3f52'); px(x,y,1,1,14,14,'#8e4c60'); }
+  if (dist[n-1] === Infinity) return [to];
+  const path = []; for (let v = n-1; v > 0; v = prev[v]) path.unshift(pts[v]);
+  return path;
+}
+function targetFor(c, room){
+  const r = R[room];
+  if (c.action && r.spots[c.action] && c.room === room) return r.spots[c.action];
+  if (room === 'living' && c.obj && ['play','admire'].includes(c.action)){
+    const o = S.objects.find(o => o.id === c.obj);
+    if (o) return clampWalk(room, {x: tileX(o.x) + 95, y: footY(o.y) + 10});
+  }
+  const sd = c.seed ?? 0.5;                                    // wandering / chatting: a clear spot picked from the server's seed
+  const frac = v => v - Math.floor(v);
+  for (let k = 0; k < 40; k++){
+    const p = {x: r.walk.x1 + frac(sd * 9301 + k * 0.618) * (r.walk.x2 - r.walk.x1),
+               y: r.walk.y1 + frac(sd * 7919 + k * 0.381) * (r.walk.y2 - r.walk.y1)};
+    if (!inZone(room, p, 14)) return p;
+  }
+  return clampWalk(room, {x: (r.walk.x1 + r.walk.x2) / 2, y: (r.walk.y1 + r.walk.y2) / 2});
 }
 
-function drawObj(o){
-  const x=o.x, y=o.y, m=o.meta||{};
-  switch(o.kind){
-    case 'bed':
-      px(x,y,0,4,16,12,'#5a3a26'); px(x,y,1,5,14,10,'#c9524f'); px(x,y,1,5,14,3,'#efe6d8');
-      px(x,y,1,9,14,1,'#a8423f'); break;
-    case 'window': {
-      const k = wxKind();
-      let sky = skyColor(S.time.hour);
-      if (k==='rain'||k==='storm'||k==='fog') sky = S.time.night ? '#10142a' : '#7d8a99';
-      else if (k==='cloud' && !S.time.night) sky = '#a9c3d6';
-      px(x,y,1,1,14,13,'#d8c7a0'); px(x,y,2,2,12,11,sky);
-      if (k!=='clear'){ px(x,y,2,2,6,2,'#c9ced6'); px(x,y,8,3,6,2,'#b9bfc9'); }
-      const tt = Math.floor(performance.now()/120);
-      if (k==='rain'||k==='storm') for (let i=0;i<6;i++){ const rx=2+((i*5+tt)%12), ry=4+((i*3+tt*2)%9); px(x,y,rx,ry,1,2,'#9fc4ff'); }
-      if (k==='snow') for (let i=0;i<6;i++){ const rx=2+((i*5+tt)%12), ry=4+((i*3+tt)%9); px(x,y,rx,ry,1,1,'#ffffff'); }
-      if (k==='storm' && (tt%40)<2) px(x,y,2,2,12,11,'#fffbe0');
-      if (k==='fog') px(x,y,2,6,12,3,'rgba(220,220,230,.6)');
-      if (k!=='clear' && !S.time.night) { /* hide the sun/clouds-only art below */ }
-      if (S.time.night){ px(x,y,4,4,1,1,'#fff'); px(x,y,10,3,1,1,'#fff'); px(x,y,8,8,1,1,'#ddd'); px(x,y,11,9,2,2,'#f4f0c8'); }
-      else if (S.time.hour>=7 && S.time.hour<18 && k==='clear'){ px(x,y,3,4,4,2,'#fff'); px(x,y,4,3,2,1,'#fff'); px(x,y,10,7,3,1,'#f0f8ff'); }
-      px(x,y,7,2,2,11,'#d8c7a0'); px(x,y,2,7,12,1,'#d8c7a0'); px(x,y,0,13,16,2,'#bfa77c'); break; }
-    case 'bookshelf': {
-      px(x,y,1,0,14,16,'#5c3b22'); px(x,y,2,1,12,14,'#3f2817');
-      const books = (m.books||[]); let i=0;
-      for (const row of [1,8]) for (let bx=2; bx<14 && i<books.length; bx+=2, i++){
-        px(x,y,bx,row+(i%3===0?1:0),2,6-(i%3===0?1:0), hue(books[i].title, 50));
+const walker = {room: null, x: null, y: null, path: [], goal: null, leg: null, face: 1, moving: false, dist: 0, last: 0, fade: 1};
+function stepWalker(c, t){
+  const want = c.room || 'living';
+  if (walker.room === null){ walker.room = want; Object.assign(walker, targetFor(c, want)); walker.last = t; }
+  const dt = Math.min(0.1, (t - walker.last) / 1000); walker.last = t;
+  let goal, leg;
+  if (walker.room !== want){
+    const next = NEXT(walker.room, want), door = R[walker.room].doors[next];
+    if (walker.leg === 'leaving:' + next){
+      goal = door.outside; leg = walker.leg;
+      if (!walker.path.length && Math.hypot(walker.x - door.outside.x, walker.y - door.outside.y) < 4){
+        const back = R[next].doors[walker.room];               // arrive in the next room through its door
+        walker.room = next; walker.x = back.outside.x; walker.y = back.outside.y;
+        walker.fade = back.fade ? 0 : 1; walker.goal = null; walker.leg = null; walker.path = [];
+        return stepWalker(c, t);
       }
-      px(x,y,2,7,12,1,'#5c3b22'); break; }
-    case 'desk': {
-      px(x,y,0,5,16,3,'#7a5232'); px(x,y,1,8,2,8,'#5f3f26'); px(x,y,13,8,2,8,'#5f3f26');
-      px(x,y,4,3,6,3,'#f4efe2'); px(x,y,5,4,3,1, (m.drawings||[]).length? '#6a8fd0':'#ddd'); px(x,y,11,2,1,4,'#e0b040'); break; }
-    case 'food_bowl': {
-      px(x,y,3,10,10,4,'#4d7fc2'); px(x,y,4,14,8,1,'#3c679f');
-      if ((m.food||0)>0){ px(x,y,4,9,8,2,'#c98b4a'); px(x,y,6,8,3,1,'#b5773a'); } break; }
-    case 'plant': {
-      const gr = Math.min(1, (m.growth||0)/60), dry = (m.water||50) < 25, lc = dry ? '#9a9a4a' : '#4f9a52';
-      px(x,y,5,11,6,5,'#b8643a'); px(x,y,4,10,8,2,'#cf7447');
-      const hgt = 3 + Math.round(gr*7);
-      px(x,y,7,10-hgt,2,hgt,lc); px(x,y,4,9-Math.round(hgt/2),3,2,lc); px(x,y,9,8-Math.round(hgt/2),3,2,lc);
-      if (gr>0.4){ px(x,y,3,5,3,2,lc); px(x,y,10,4,3,2,lc); } break; }
-    case 'toy':
-      px(x,y,5,9,6,6,hue(o.name)); px(x,y,6,10,2,2,'rgba(255,255,255,.6)'); break;
-    case 'lamp': {
-      if (S.time.night){ g.fillStyle='rgba(255,210,120,.13)'; g.beginPath(); g.arc(x*T+T/2, y*T+T/3, T*2.2, 0, 7); g.fill(); }
-      px(x,y,7,7,2,8,'#6b6b6b'); px(x,y,5,14,6,2,'#555'); px(x,y,4,2,8,5, S.time.night? '#ffd88a':'#e8c27a'); break; }
-    default: { // decoration: a little framed thing on a stand, colour from its name
-      px(x,y,3,3,10,10,'#c9a86a'); px(x,y,4,4,8,8,hue(o.name,45)); px(x,y,6,6,4,4,hue(o.name+'x',70)); px(x,y,7,13,2,3,'#6b4a2e'); }
+    } else {
+      goal = door.inside; leg = 'to-door:' + next;
+      if (walker.leg === leg && !walker.path.length && Math.hypot(walker.x - goal.x, walker.y - goal.y) < 4){
+        leg = 'leaving:' + next; goal = door.outside;           // through the door / off the edge
+      }
+    }
+  } else {
+    goal = targetFor(c, want); leg = 'spot';
   }
+  if (leg.startsWith('leaving') && walker.leg !== leg) sndDoor([walker.room, leg.slice(8)]);
+  if (walker.leg !== leg || !walker.goal || Math.hypot(goal.x - walker.goal.x, goal.y - walker.goal.y) > 4){
+    walker.goal = goal; walker.leg = leg;
+    walker.path = leg.startsWith('leaving') ? [goal] : route(walker.room, {x: walker.x, y: walker.y}, goal);
+  }
+  const speed = 210;
+  walker.moving = false;
+  if (walker.path.length){
+    const p = walker.path[0], dx = p.x - walker.x, dy = p.y - walker.y, d = Math.hypot(dx, dy);
+    if (d < 3){ walker.path.shift(); }
+    else {
+      const s = Math.min(d, speed * dt);
+      walker.x += dx / d * s; walker.y += dy / d * s; walker.moving = true;
+      if (Math.floor((walker.dist + s) / 52) !== Math.floor(walker.dist / 52)) sndStep();
+      walker.dist += s;
+      if (Math.abs(dx) > 2) walker.face = dx > 0 ? 1 : -1;
+      walker.vx = dx / d; walker.vy = dy / d;          // which way he's heading: towards you, away, or sideways
+    }
+  }
+  // fading in through the garden door / out of it
+  const door = R[walker.room].doors[NEXT(walker.room, want)];
+  const nearFadeDoor = door && door.fade && walker.leg && walker.leg.startsWith('leaving');
+  walker.fade = nearFadeDoor ? Math.max(0, walker.fade - dt * 4) : Math.min(1, walker.fade + dt * 3);
 }
 
-function drawCreature(t){
-  const c = S.creature;
-  if (!pos) pos = {x:c.x, y:c.y};
-  pos.x += (c.x - pos.x)*0.12; pos.y += (c.y - pos.y)*0.12;
-  const asleep = c.action==='sleep' && c.phase==='do';
-  const moving = Math.abs(c.x-pos.x)+Math.abs(c.y-pos.y) > 0.05;
-  const bob = asleep ? 0 : Math.round(Math.sin(t/(moving?90:400))*(moving?1.5:0.6));
-  const X = pos.x*T, Y = pos.y*T + (asleep ? -6 : 0) - bob*P;
-  const body = '#f2c14e', shade = '#d9a63a';
-  const R = (x,y,w,h,col)=>{ g.fillStyle=col; g.fillRect(X+x*P, Y+y*P, w*P, h*P); };
-  if (!asleep){ g.fillStyle='rgba(0,0,0,.25)'; g.fillRect(X+4*P, pos.y*T+14*P, 8*P, 1*P); }
-  R(4,6,8,8,body); R(3,7,10,6,body); R(5,5,6,1,body); R(4,13,8,1,shade); R(10,7,2,5,shade);
-  R(5,4,1,2,body); R(10,4,1,2,body); // ears
-  const blink = (Math.floor(t/150)%30)===0;
-  if (asleep || blink){ R(5,9,2,1,'#3a2a1a'); R(9,9,2,1,'#3a2a1a'); }
-  else { R(5,8,2,2,'#2a1c10'); R(9,8,2,2,'#2a1c10'); R(5,8,1,1,'#fff'); R(9,8,1,1,'#fff'); }
-  R(4,11,1,1,'#f08a7a'); R(11,11,1,1,'#f08a7a');
-  if (asleep){
-    g.fillStyle='#dfe6ff'; g.font='bold 14px monospace';
-    const k = (t/600)%3; g.globalAlpha = 1 - (k%1)*0.6;
-    g.fillText('z', X+36+k*6, Y-2-k*8); g.globalAlpha = 1;
+function spriteName(c, t){
+  const asleep = c.action === 'sleep' && c.phase === 'do' && walker.room === c.room && !walker.path.length;
+  if (walker.moving){
+    const step = 1 + Math.floor(walker.dist / 26) % 4, vx = walker.vx || 0, vy = walker.vy || 0;
+    if (Math.abs(vy) > Math.abs(vx) * 1.2) return (vy > 0 ? 'walking_down_0' : 'walking_up_0') + step;
+    return 'walking_right_0' + step;
   }
-  if (c.phase==='ponder'){ g.fillStyle='#fff'; g.font='bold 14px monospace'; g.fillText('...', X+30, Y+6); }
-  // thought bubble (fades after 25s)
-  const age = Date.now()/1000 - (c.thought_at||0);
-  if (c.thought && age < 25 && !asleep) bubble(c.thought, X+T/2, Y, Math.min(1, (25-age)/4));
+  const arrived = !walker.path.length && walker.room === c.room, doing = c.phase === 'do' && arrived;
+  const recent = Date.now()/1000 - (c.thought_at || 0);
+  if (asleep) return 'sleeping';
+  if (doing && ['eat','dine'].includes(c.action)) return 'pip_eating';
+  if (doing && ['water','tend'].includes(c.action)) return 'pip_watering';
+  if (doing && c.action === 'draw') return 'pip_drawing';
+  if (doing && ['coffee','cocoa'].includes(c.action)) return 'pip_holding_mug';
+  if (doing && c.action === 'rake') return 'pip_raking';
+  if (doing && c.action === 'mail') return 'pip_reading_letter';
+  if (doing && c.action === 'plant') return 'pip_watering';
+  if (c.phase === 'ponder' || c.action === 'think' || (doing && c.action === 'greenhouse')) return 'thinking';
+  if (doing && c.action === 'read') return 'reading';
+  if (doing && ['watch','campfire','stargaze'].includes(c.action)) return 'watching_tv';
+  if (doing && c.action === 'listen') return 'listening_to_music';
+  if ((doing && c.action === 'play') || (recent < 4 && /!/.test(c.thought || '')) || (c.mood === 'delighted' && (t/1000 % 14) < 1.5)) return 'delighted';
+  if (doing && ['gaze','admire','pond','bees','flowers','fridge','cook','wash'].includes(c.action)) return 'curious';
+  if (c.action === 'chat') return 'curious';
+  return 'idle';
 }
+const doingHere = (c, a) => c.action === a && c.phase === 'do' && walker.room === c.room && !walker.path.length;
 
+function drawSpriteFor(c, t){
+  const name = spriteName(c, t), s = SPR[name], m = SPRITE_META[name];
+  if (!s || !s.complete || walker.room !== view) return null;
+  const SC = R[view].scale, asleep = name === 'sleeping';
+  const busyHands = ['eat','dine','wash','cook'].some(a => doingHere(c, a));
+  const bob = walker.moving ? 0 : busyHands ? Math.round(Math.max(0, Math.sin(t/170)) * 6)    // pecking / busy
+    : (asleep ? Math.sin(t/900) * 1.5 : Math.round(Math.sin(t/650) * 1.2));
+  const fx = walker.x, fy = walker.y;
+  g.save(); g.globalAlpha = walker.fade;
+  g.fillStyle = 'rgba(45,22,10,.28)'; g.beginPath(); g.ellipse(fx, fy - 2, (asleep ? 21 : 14.5) * SC, (asleep ? 3.6 : 3.2) * SC, 0, 0, 7); g.fill();
+  g.translate(fx, fy - m.bottom * SC + bob);
+  if (walker.moving && walker.face < 0 && name.startsWith('walking_right')) g.scale(-1, 1);
+  g.drawImage(s, -m.feet_x * SC, 0, 64 * SC, 64 * SC);
+  g.restore();
+  const top = fy - (m.bottom - 8) * SC;
+  if (name === 'pip_holding_mug'){                       // steam from his cocoa, drawn here so it moves
+    for (let i = 0; i < 3; i++){ const life = ((t / 1400) + i / 3) % 1, sx = fx + (-3 + i * 3) * SC + Math.sin(life * 6 + i) * 4;
+      g.fillStyle = `rgba(255,255,255,${.5 * (1 - life)})`; g.beginPath(); g.arc(sx, fy - 17 * SC - life * 40, 4 + life * 5, 0, 7); g.fill(); } }
+  if (asleep){ g.fillStyle = '#dfe6ff'; g.font = 'bold 30px monospace'; const k = (t/700) % 3;
+    g.globalAlpha = 1 - (k%1)*.6; g.fillText('z', fx + 20 * SC + k*10, fy - 36 * SC - k*16); g.globalAlpha = 1; }
+  if (c.phase === 'ponder'){ g.fillStyle = '#fff'; g.font = 'bold 30px monospace'; g.fillText('...', fx + 16 * SC, top + 10); }
+  return {cx: fx, top, asleep};
+}
 function bubble(text, cx, top, alpha){
-  g.save(); g.globalAlpha = alpha; g.font = '12px monospace';
-  const maxW = 220, words = text.split(' '), lines = []; let line = '';
+  g.save(); g.globalAlpha = alpha; g.font = '36px ui-monospace, Consolas, monospace';
+  const maxW = 620, words = text.split(' '), lines = []; let line = '';
   for (const w of words){ const tst = line ? line+' '+w : w; if (g.measureText(tst).width > maxW && line){ lines.push(line); line = w; } else line = tst; }
   if (line) lines.push(line);
-  const lh = 15, bw = Math.min(maxW, Math.max(...lines.map(l=>g.measureText(l).width))) + 16, bh = lines.length*lh + 10;
-  let bx = Math.max(4, Math.min(cv.width - bw - 4, cx - bw/2)), by = top - bh - 10;
-  if (by < 4) by = top + T + 6;
-  g.fillStyle = 'rgba(255,253,245,.95)'; g.strokeStyle = '#3a3150'; g.lineWidth = 2;
-  g.beginPath(); g.roundRect(bx, by, bw, bh, 8); g.fill(); g.stroke();
-  g.fillStyle = '#2a2238'; lines.forEach((l,i)=> g.fillText(l, bx+8, by+17+i*lh));
+  const shown = lines.slice(0, 4); if (lines.length > 4) shown[3] = shown[3].replace(/\s*\S*$/, '') + '…';
+  const lh = 44, bw = Math.min(maxW, Math.max(...shown.map(l=>g.measureText(l).width))) + 30, bh = shown.length*lh + 22;
+  let bx = Math.max(8, Math.min(cv.width - bw - 8, cx - bw/2)), by = top - bh - 14;
+  if (by < 8) by = top + 150;
+  g.fillStyle = 'rgba(255,250,238,.96)'; g.strokeStyle = '#5a3a26'; g.lineWidth = 4;
+  g.beginPath(); g.roundRect(bx, by, bw, bh, 14); g.fill(); g.stroke();
+  g.fillStyle = '#3a2618'; shown.forEach((l,i)=> g.fillText(l, bx+16, by+44+i*lh));
   g.restore();
 }
 
+// ---------- furniture that behaves like the real thing ----------
+const twinkle = (i, t) => {                           // each bulb has its own slow rhythm, plus the odd sparkle
+  const base = 0.62 + 0.38 * Math.sin(t / (650 + i * 137) + i * 1.7);
+  const spark = (Math.floor(t / 90) + i * 7) % 61 === 0 ? 0.35 : 0;
+  return Math.min(1, base + spark);
+};
+const candleFlicker = t => {                          // a breathing flame that sometimes gutters
+  const gutter = (t % 9000) < 260 ? 0.55 : 1;
+  return gutter * (0.9 + Math.sin(t / 120) * 0.05 + Math.sin(t / 47) * 0.03 + (Math.random() - .5) * 0.04);
+};
+function drawFurniture(t){
+  const c = S.creature, asleep = c.action === 'sleep' && c.phase === 'do', night = isNight();
+  const doing = a => doingHere(c, a);
+  // fairy lights: twinkle by day, glow by night, off when Pip's asleep
+  if (!(night && asleep)) ART.bulbs.forEach(([bx, by], i) => {
+    const k = twinkle(i, t);
+    glow(bx, by, night ? 48 * (0.8 + k * .3) : 22, `rgba(255,222,140,${night ? .55 * k : .22 * k})`);
+    g.fillStyle = `rgba(255,250,215,${.25 + .5 * k})`; g.beginPath(); g.arc(bx, by + 4, 4, 0, 7); g.fill();
+  });
+  // candle: cover the painted flame, then a real moving one
+  const [cx, cy] = ART.candle, f = candleFlicker(t), sway = Math.sin(t / 260) * 1.6 + Math.sin(t / 83) * .6;
+  const h = 29 * f, w = 10 * (0.85 + f * .15), bx = cx, by = cy + 13;   // sits over the painted flame and hides it
+  glow(bx, by - h * .5, (night ? 30 : 22) * f, `rgba(255,200,110,${night ? .55 : .35})`);
+  const flame = (scale, col) => { g.fillStyle = col; g.beginPath();
+    g.moveTo(bx - w * scale, by);
+    g.quadraticCurveTo(bx - w * scale * 1.1, by - h * scale * .45, bx + sway * scale, by - h * scale);
+    g.quadraticCurveTo(bx + w * scale * 1.1, by - h * scale * .45, bx + w * scale, by);
+    g.quadraticCurveTo(bx, by + w * scale * .9, bx - w * scale, by); g.fill(); };
+  flame(1, 'rgba(255,140,40,.85)'); flame(.68, 'rgba(255,205,90,.95)'); flame(.38, 'rgba(255,250,215,1)');
+  g.fillStyle = 'rgba(90,140,255,.55)'; g.beginPath(); g.ellipse(bx, by - 2, 3, 2.5, 0, 0, 7); g.fill();   // blue root
+  g.fillStyle = '#3a2618'; g.fillRect(bx - 1, by - 1, 2, 5);                                                // wick
+  // mug: soft steam curling up
+  for (let i = 0; i < 3; i++){
+    const life = ((t / 2400) + i / 3) % 1, sx = 1322 + Math.sin(life * 7 + i * 2) * (4 + life * 6), sy = 626 - life * 48;
+    g.fillStyle = `rgba(255,255,255,${.28 * (1 - life)})`; g.beginPath(); g.arc(sx, sy, 3 + life * 5, 0, 7); g.fill();
+  }
+  // lantern: its own gentle flicker
+  const lf = 0.85 + Math.sin(t / 210) * .08 + Math.sin(t / 71) * .05;
+  glow(ART.lantern[0], ART.lantern[1] - 4, (night ? 0 : 40) * lf, 'rgba(255,180,90,.25)');
+  // TV standby light when off
+  if (!doing('watch')){ const on = (t / 1600) % 1 < .5; g.fillStyle = on ? 'rgba(255,70,60,.9)' : 'rgba(150,40,40,.8)';
+    g.beginPath(); g.arc(573, 372, 3.2, 0, 7); g.fill(); }
+  // record player: the lid's sheen sweeps and the gold label turns while music plays
+  if (doing('listen')){
+    const a = t / 180, lx = 1350, ly = 334;
+    g.fillStyle = 'rgba(255,230,140,.9)'; g.beginPath(); g.arc(lx + Math.cos(a) * 6, ly + Math.sin(a) * 2.5, 2.2, 0, 7); g.fill();
+    const sw = 1312 + ((t / 8) % 82); g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(sw, 322, 6, 24);
+  }
+  // watering: drops fall into the fern's pot and sparkle
+  if (doing('water')) for (let i = 0; i < 6; i++){
+    const life = ((t / 700) + i / 6) % 1, dx = 893 + (i * 7) % 24, dy = 262 + life * 62;
+    g.fillStyle = `rgba(150,200,255,${.9 - life * .5})`; g.fillRect(dx, dy, 3, 6);
+    if (life > .85){ g.fillStyle = 'rgba(255,255,255,.8)'; g.fillRect(dx - 3, 322, 2, 2); g.fillRect(dx + 3, 320, 2, 2); }
+  }
+  // eating: crumbs hop out of the bowl now and then
+  if (doing('eat')) for (let i = 0; i < 4; i++){
+    const life = ((t / 600) + i / 4) % 1, dx = 270 + i * 9 + life * 20, dy = 832 - Math.sin(life * Math.PI) * 22;
+    g.fillStyle = '#e8a23c'; g.fillRect(dx, dy, 4, 4);
+  }
+}
+
+// ---------- the room reacts: time of day, weather, and what Pip is doing ----------
+function reactLighting(t){
+  const c = S.creature, asleep = c.action === 'sleep' && c.phase === 'do';
+  const watching = c.action === 'watch' && c.phase === 'do', k = wxKind(), h = S.time.hour;
+  const wet = ['rain','storm','fog','snow'].includes(k);
+  const fl = 1 + Math.sin(t/180) * .06 + Math.sin(t/97) * .04;
+  if (!isNight()){
+    if (h >= 8 && h < 17 && !wet){                       // sunlight falling in from the window
+      g.save(); g.globalCompositeOperation = 'lighter';
+      const [x, y, w, hh] = ART.window, grd = g.createLinearGradient(0, y + hh, 0, 760);
+      grd.addColorStop(0, k === 'cloud' ? 'rgba(255,235,190,.10)' : 'rgba(255,230,170,.18)'); grd.addColorStop(1, 'rgba(255,230,170,0)');
+      g.fillStyle = grd; g.beginPath();
+      g.moveTo(x, y + hh); g.lineTo(x + w, y + hh); g.lineTo(x + w + 170, 760); g.lineTo(x - 60, 760); g.closePath(); g.fill();
+      g.restore();
+    }
+    if (h >= 7 && h < 9){ g.fillStyle = 'rgba(255,170,90,.08)'; g.fillRect(0, 0, cv.width, cv.height); }   // golden morning
+    if (wet){ g.fillStyle = 'rgba(30,45,80,.16)'; g.fillRect(0, 0, cv.width, cv.height); }                    // grey, rainy day
+    if (isDusk()){ g.fillStyle = 'rgba(200,100,40,.12)'; g.fillRect(0, 0, cv.width, cv.height); }
+    if (watching) glow(ART.tv[0] + ART.tv[2]/2, 520, 200, 'rgba(140,170,255,.10)');
+    return;
+  }
+  // night: dark room; Pip turns the fairy lights off when he goes to bed
+  g.fillStyle = asleep ? 'rgba(10,8,34,.64)' : 'rgba(14,10,40,.5)'; g.fillRect(0, 0, cv.width, cv.height);
+  if (!asleep) ART.bulbs.forEach(([bx, by], i) => { const k = twinkle(i, t);
+    glow(bx, by, 50 * (0.8 + k * .3), `rgba(255,214,130,${.5 * k})`);
+    g.fillStyle = `rgba(255,248,210,${.35 + .55 * k})`; g.beginPath(); g.arc(bx, by + 4, 4, 0, 7); g.fill(); });
+  const lf = 0.85 + Math.sin(t/210) * .08 + Math.sin(t/71) * .05, cf = candleFlicker(t);
+  glow(...ART.lantern, (asleep ? 70 : 150) * lf, asleep ? 'rgba(255,160,70,.22)' : 'rgba(255,170,80,.42)');
+  glow(ART.candle[0], ART.candle[1], 135 * cf, 'rgba(255,190,110,.45)');
+  glow(ART.candle[0], ART.candle[1] + 4, 14 * cf, 'rgba(255,240,190,.8)');   // the flame itself stays bright
+  if (watching){                                          // the TV lights up his corner
+    const flick = .8 + Math.random() * .3;
+    glow(ART.tv[0] + ART.tv[2]/2, ART.tv[1] + ART.tv[3]/2, 230 * flick, 'rgba(140,170,255,.30)');
+    glow(R.living.spots.watch.x, R.living.spots.watch.y - 60, 160 * flick, 'rgba(120,150,255,.16)');
+  }
+  if (c.action === 'read' && c.phase === 'do') glow(R.living.spots.read.x, R.living.spots.read.y - 70, 130 * fl, 'rgba(255,190,110,.18)');
+}
+
+
+// ---------- kitchen: things that simmer, steam, glow and drip ----------
+const steam = (x, y, t, n=3, rise=50, a=.28, speed=2400) => { for (let i = 0; i < n; i++){
+  const life = ((t / speed) + i / n) % 1, sx = x + Math.sin(life * 7 + i * 2) * (4 + life * 7), sy = y - life * rise;
+  g.fillStyle = `rgba(255,255,255,${a * (1 - life)})`; g.beginPath(); g.arc(sx, sy, 3 + life * 6, 0, 7); g.fill(); } };
+const flick = (t, k=0) => 0.85 + Math.sin(t/(210+k*37)) * .08 + Math.sin(t/(71+k*13)) * .05;
+function roomLight(t, lights, windowRect){
+  const night = isNight(), k = wxKind(), wet = ['rain','storm','fog','snow'].includes(k), h = S.time.hour;
+  if (!night){
+    if (windowRect && h >= 8 && h < 17 && !wet){
+      const [x, y, w, hh] = windowRect;
+      g.save(); g.globalCompositeOperation = 'lighter';
+      const grd = g.createLinearGradient(0, y + hh, 0, y + hh + 480);
+      grd.addColorStop(0, 'rgba(255,230,170,.16)'); grd.addColorStop(1, 'rgba(255,230,170,0)');
+      g.fillStyle = grd; g.beginPath(); g.moveTo(x, y + hh); g.lineTo(x + w, y + hh); g.lineTo(x + w + 160, y + hh + 480); g.lineTo(x - 60, y + hh + 480); g.closePath(); g.fill();
+      g.restore();
+    }
+    if (h >= 7 && h < 9){ g.fillStyle = 'rgba(255,170,90,.08)'; g.fillRect(0, 0, cv.width, cv.height); }
+    if (wet){ g.fillStyle = 'rgba(30,45,80,.16)'; g.fillRect(0, 0, cv.width, cv.height); }
+    if (isDusk()){ g.fillStyle = 'rgba(200,100,40,.12)'; g.fillRect(0, 0, cv.width, cv.height); }
+    lights.forEach(([x, y, r, col], i) => glow(x, y, r * .45 * flick(t, i), col));
+    return;
+  }
+  g.fillStyle = 'rgba(14,10,40,.5)'; g.fillRect(0, 0, cv.width, cv.height);
+  lights.forEach(([x, y, r, col], i) => glow(x, y, r * flick(t, i), col));
+}
+function nightWindow(rect){
+  if (!isNight()) return;
+  const [x, y, w, h] = rect; g.fillStyle = 'rgba(20,26,58,.92)'; g.fillRect(x, y, w, h);
+  g.fillStyle = '#fff'; for (const [sx, sy] of [[.2,.25],[.7,.2],[.45,.6],[.85,.7],[.1,.8]]) g.fillRect(x+sx*w, y+sy*h, 3, 3);
+}
+function drawKitchen(t, c){
+  nightWindow([662, 140, 116, 104]);
+  const cooking = doingHere(c, 'cook');                  // the pot always simmers; cooking turns the burner up
+  steam(955, 338, t, cooking ? 6 : 3, cooking ? 80 : 50, cooking ? .4 : .24, cooking ? 1500 : 2600);
+  if (cooking){ glow(905, 392, 40 * flick(t), 'rgba(255,120,40,.5)'); g.fillStyle = 'rgba(255,255,255,.7)';
+    for (let i = 0; i < 3; i++){ const b = ((t/400) + i/3) % 1; g.beginPath(); g.arc(940 + i*14, 352 - b*6, 2 + b*2, 0, 7); g.fill(); } }
+  if (doingHere(c, 'coffee')){ steam(1157, 362, t, 4, 40, .35, 1600); g.fillStyle = (t/500)%1 < .5 ? '#7bc47f' : '#3f6b42'; g.fillRect(1168, 322, 6, 6); }
+  if (doingHere(c, 'wash')){ const d = (t/60) % 30; g.fillStyle = 'rgba(160,210,255,.85)'; g.fillRect(541, 366 + d, 4, 10);
+    for (let i = 0; i < 4; i++){ const b = ((t/700) + i/4) % 1; g.strokeStyle = `rgba(255,255,255,${.8 - b*.6})`; g.lineWidth = 2; g.beginPath(); g.arc(500 + i*22, 400 - b*14, 4 + b*3, 0, 7); g.stroke(); } }
+  if (doingHere(c, 'fridge')) glow(265, 430, 110, 'rgba(210,235,255,.35)');
+  if (S.food <= 0){ g.fillStyle = '#2b5fc4'; g.beginPath(); g.ellipse(258, 880, 30, 8, 0, 0, 7); g.fill(); }
+  if (doingHere(c, 'dine')) steam(735, 640, t, 3, 40, .3, 2000);
+}
+function lightKitchen(t){
+  roomLight(t, [[424, 153, 120, 'rgba(255,190,100,.45)'], [1076, 153, 120, 'rgba(255,190,100,.45)'],
+                [798, 655, 140, 'rgba(255,190,110,.45)'], [928, 282, 150, 'rgba(255,200,120,.35)']], [662, 140, 116, 104]);
+}
+
+// ---------- garden: fire, water, fish, bees, smoke, fireflies ----------
+const G_BULBS = [[154,383],[179,365],[214,373],[252,375],[291,372],[334,363]];
+const G_LANTERNS = [[615,243],[837,240],[1021,245],[1030,503],[1012,665],[525,620],[624,878],[914,872]];
+const outsideDry = () => !['rain','storm','snow'].includes(wxKind());
+function drawGarden(t, c){
+  const night = isNight(), sea = season();
+  if (sea === 'winter'){ drawSeasonFx(t, sea); return; }   // waterfall and pond are frozen, bees are asleep
+  for (let i = 0; i < 7; i++){ const yy = 592 + ((t / 9 + i * 13) % 74); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(208 + (i * 7) % 42, yy, 2, 8); }  // waterfall
+  for (let i = 0; i < 2; i++){ const r = ((t / 900) + i / 2) % 1; g.strokeStyle = `rgba(255,255,255,${.5 * (1 - r)})`; g.lineWidth = 2; g.beginPath(); g.ellipse(232, 682, 14 + r * 40, 4 + r * 10, 0, 0, 7); g.stroke(); }
+  const a = t / 5200, kx = 300 + Math.cos(a) * 170, ky = 770 + Math.sin(a) * 45, dir = -Math.sin(a) > 0 ? 1 : -1;   // a koi gliding about
+  g.save(); g.translate(kx, ky); g.scale(dir, 1);
+  g.fillStyle = 'rgba(240,120,40,.95)'; g.beginPath(); g.ellipse(0, 0, 14, 6, 0, 0, 7); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.9)'; g.fillRect(-4, -3, 6, 4);
+  g.fillStyle = 'rgba(240,120,40,.95)'; g.beginPath(); g.moveTo(-13, 0); g.lineTo(-22, -6 + Math.sin(t/120) * 2); g.lineTo(-22, 6 + Math.sin(t/120) * 2); g.closePath(); g.fill();
+  g.restore();
+  for (let i = 0; i < 5; i++){ const life = ((t / 4200) + i / 5) % 1;                   // chimney smoke
+    g.fillStyle = `rgba(200,200,210,${.35 * (1 - life)})`; g.beginPath(); g.arc(1132 - life * 40 + Math.sin(life * 6 + i) * 8, 38 - life * 60, 8 + life * 14, 0, 7); g.fill(); }
+  if (!night && outsideDry()){
+    for (let i = 0; i < 4; i++){ const b = t / (600 + i * 90) + i * 2, bx = 1398 + Math.cos(b) * (30 + i * 6), by = 700 + Math.sin(b * 1.7) * (20 + i * 4);
+      g.fillStyle = '#ffd23f'; g.fillRect(bx, by, 5, 4); g.fillStyle = '#2b2118'; g.fillRect(bx + 2, by, 1, 4); }       // bees
+    const bt = t / 900, bx = 735 + Math.cos(bt) * 60, by = 350 + Math.sin(bt * 2) * 20, fl = Math.abs(Math.sin(t / 90)) * 6 + 2;   // butterfly
+    g.fillStyle = '#f6a6e0'; g.fillRect(bx - fl, by - 3, fl, 6); g.fillRect(bx + 2, by - 3, fl, 6); g.fillStyle = '#3a2618'; g.fillRect(bx, by - 3, 2, 7);
+  }
+  drawSeasonFx(t, sea);
+}
+function drawSeasonFx(t, sea){
+  if (sea === 'winter' && !['rain','storm'].includes(wxKind())){           // gentle snowfall
+    for (let i = 0; i < 46; i++){                                          // soft round flakes, near ones bigger and faster
+      const near = i % 3 === 0, sp = near ? .045 : .025, r = near ? 2.6 : 1.5;
+      const x = (i * 173 + Math.sin(t / (1400 + i * 37) + i) * 30 + 1536) % 1536, y = (i * 89 + t * sp) % 1060 - 20;
+      g.fillStyle = `rgba(255,255,255,${near ? .85 : .55})`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+  }
+  if (sea === 'autumn'){                                                    // leaves drifting down
+    const cols = ['#d9662a', '#e8952e', '#b8401f', '#f2c14e'];
+    for (let i = 0; i < 16; i++){ const y = (i * 97 + t * .045) % 1024, x = (i * 211 + Math.sin(t / 700 + i) * 40) % 1536;
+      g.fillStyle = cols[i % 4]; g.save(); g.translate(x, y); g.rotate(Math.sin(t / 400 + i)); g.fillRect(-4, -2, 8, 4); g.restore(); }
+  }
+  if (sea === 'spring'){                                                    // blossom petals from the tree
+    g.fillStyle = 'rgba(255,190,220,.9)';
+    for (let i = 0; i < 14; i++){ const life = ((t / 9000) + i / 14) % 1;
+      g.fillRect(60 + (i * 37) % 360 + life * 260 + Math.sin(t / 500 + i) * 14, 80 + life * 520, 5, 4); }
+  }
+}
+function drawCampfire(t){                               // drawn after Pip: he sits on the far side of the fire
+  const fx = 320, fy = 492;
+  for (let i = 0; i < 5; i++){
+    const ph = t / (140 + i * 23) + i, h = (34 + Math.sin(ph) * 10 + Math.random() * 6) * (i === 2 ? 1.3 : 1), w = 9 + (i % 2) * 3;
+    const x = fx - 26 + i * 13 + Math.sin(ph * 1.3) * 3;
+    const grd = g.createLinearGradient(0, fy, 0, fy - h); grd.addColorStop(0, 'rgba(255,120,30,.9)'); grd.addColorStop(.6, 'rgba(255,190,60,.85)'); grd.addColorStop(1, 'rgba(255,240,180,0)');
+    g.fillStyle = grd; g.beginPath(); g.moveTo(x - w, fy); g.quadraticCurveTo(x - w * .6, fy - h * .5, x + Math.sin(ph) * 4, fy - h); g.quadraticCurveTo(x + w * .6, fy - h * .5, x + w, fy); g.closePath(); g.fill();
+  }
+  for (let i = 0; i < 6; i++){ const life = ((t / 1300) + i / 6) % 1;
+    g.fillStyle = `rgba(255,200,90,${1 - life})`; g.fillRect(fx - 20 + ((i * 17) % 40) + Math.sin(life * 9 + i) * 8, fy - 40 - life * 110, 3, 3); }
+}
+function lightGarden(t){
+  const night = isNight(), k = wxKind();
+  if (['rain','storm'].includes(k)){ g.fillStyle = 'rgba(170,200,255,.55)'; for (let i = 0; i < 90; i++) g.fillRect((i * 173 + t / 3) % 1536, (i * 89 + t * .9) % 1024, 2, 12); }
+  if (k === 'snow'){ g.fillStyle = 'rgba(255,255,255,.85)'; for (let i = 0; i < 80; i++) g.fillRect((i * 173 + Math.sin(t / 900 + i) * 20 + 1536) % 1536, (i * 89 + t * .12) % 1024, 4, 4); }
+  if (night){ g.fillStyle = 'rgba(10,14,40,.55)'; g.fillRect(0, 0, cv.width, cv.height);
+    for (let i = 0; i < 14; i++){ const f = t / (1400 + i * 97) + i * 3, x = 120 + ((i * 211) % 1300) + Math.sin(f) * 40, y = 420 + ((i * 137) % 400) + Math.cos(f * 1.3) * 25;
+      const on = (Math.sin(t / (500 + i * 40) + i) + 1) / 2; glow(x, y, 14, `rgba(220,255,120,${.7 * on})`); } }   // fireflies
+  else if (['rain','storm'].includes(k)){ g.fillStyle = 'rgba(30,45,80,.2)'; g.fillRect(0, 0, cv.width, cv.height); }
+  else if (isDusk()){ g.fillStyle = 'rgba(200,100,40,.1)'; g.fillRect(0, 0, cv.width, cv.height); }
+  const kk = night ? 1 : .4;
+  glow(322, 470, (night ? 220 : 110) * flick(t), `rgba(255,150,60,${.45 * kk + .1})`);
+  G_BULBS.forEach(([x, y], i) => glow(x, y, 30 * (0.7 + .3 * Math.sin(t / (600 + i * 120) + i)), `rgba(255,220,140,${.5 * kk})`));
+  G_LANTERNS.forEach(([x, y], i) => glow(x, y, 70 * flick(t, i), `rgba(255,190,100,${.45 * kk})`));
+  if (night){ glow(733, 242, 90, 'rgba(255,200,120,.35)'); glow(1340, 300, 200, 'rgba(255,200,120,.25)'); }
+}
+
+function setView(room){
+  if (view === room) return;
+  view = room; cv.width = R[room].w; cv.height = R[room].h; g = cv.getContext('2d'); g.imageSmoothingEnabled = false;
+  document.querySelectorAll('.roomtab:not(.follow)').forEach(b => b.classList.toggle('on', !follow && b.dataset.room === room));
+}
 function frame(t){
   if (S){
-    g.clearRect(0,0,cv.width,cv.height);
-    drawRoom();
-    const objs = [...S.objects].sort((a,b)=>a.y-b.y);
-    const cy = S.creature.y;
-    objs.filter(o=>o.y<=cy).forEach(drawObj);
-    drawCreature(t);
-    objs.filter(o=>o.y>cy).forEach(drawObj);
-    if (S.time.night){ g.fillStyle='rgba(10,10,40,.38)'; g.fillRect(0,0,cv.width,cv.height); }
-    else if (S.time.hour>=18 || S.time.hour<8){ g.fillStyle='rgba(200,100,40,.10)'; g.fillRect(0,0,cv.width,cv.height); }
+    const c = S.creature;
+    stepWalker(c, t);
+    setView(follow ? walker.room : view || walker.room);
+    const r = R[view];
+    if (r.img.complete){
+      g.clearRect(0, 0, cv.width, cv.height);
+      const bg = view === 'garden' && SEASON_IMG[season()].complete && SEASON_IMG[season()].naturalWidth ? SEASON_IMG[season()] : r.img;
+      g.drawImage(bg, 0, 0, r.w, r.h);
+      if (view === 'garden' && S.veg && VEG[S.veg] && VEG[S.veg].complete) g.drawImage(VEG[S.veg], 952, 452);
+      let pip = null;
+      if (view === 'living'){
+        drawWindow(t);
+        if (S.food <= 0){ const [bx, by] = ART.bowlFood; g.fillStyle = '#5068a8'; g.beginPath(); g.ellipse(bx, by, 30, 9, 0, 0, 7); g.fill(); }
+        drawTV(t); drawFurniture(t);
+        const places = giftPlaces(), wy = walker.room === 'living' ? walker.y : 0;
+        places.filter(p => p.wall || p.y <= wy).forEach(p => drawGiftAt(p.o, p.x, p.y));
+        pip = drawSpriteFor(c, t);
+        places.filter(p => !p.wall && p.y > wy).forEach(p => drawGiftAt(p.o, p.x, p.y));
+        if (doingHere(c, 'listen')){
+          const [rx, ry] = ART.record, ph = (t/900) % 1; g.fillStyle = '#f2c14e'; g.font = 'bold 38px monospace';
+          g.globalAlpha = 1 - ph; g.fillText('♪', rx - 20 + Math.sin(ph*6)*12, ry - ph*70);
+          g.globalAlpha = 1 - ((ph+.5)%1); g.fillText('♫', rx + 25 + Math.sin(ph*5)*10, ry - ((ph+.5)%1)*70); g.globalAlpha = 1;
+        }
+        reactLighting(t);
+      } else if (view === 'kitchen'){
+        drawKitchen(t, c); pip = drawSpriteFor(c, t); lightKitchen(t);
+      } else {
+        const pipBehind = walker.room === 'garden' && walker.y < 780 && walker.x > 880 && walker.x < 1040;
+        drawGarden(t, c); if (!pipBehind) drawMailbox(); pip = drawSpriteFor(c, t); if (pipBehind) drawMailbox(); drawCampfire(t); lightGarden(t);
+      }
+      const age = Date.now()/1000 - (c.thought_at||0);
+      if (pip && c.thought && age < 25 && !pip.asleep) bubble(c.thought, pip.cx, pip.top, Math.min(1, (25-age)/4) * walker.fade);
+      drawHover(t);
+      const where = document.getElementById('where');
+      if (where) where.textContent = walker.room === view ? '' : `${S.name} is in the ${R[walker.room].name.toLowerCase()}`;
+      const call = document.getElementById('callhere');
+      call.style.display = walker.room === view || c.room === view ? 'none' : 'inline-block';
+      call.textContent = `Call ${S.name} here`;
+    }
   }
+  if (S) sndUpdate(t);
   requestAnimationFrame(frame);
 }
 
@@ -241,11 +885,15 @@ const esc = s => String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&
 const when = ts => new Date(ts*1000).toLocaleString([], {weekday:'short', hour:'2-digit', minute:'2-digit'});
 
 function render(){
-  document.getElementById('title').textContent = `${S.name}'s cottage`;
+  document.getElementById('title').textContent = `${S.name}'s Cottage`;
   document.title = `${S.name}'s cottage`;
   const w = S.weather;
-  document.getElementById('clock').textContent = S.time.text + (S.time.night ? ' · night' : '') +
-    (w ? ` · outside: ${w.temp}°C, ${w.desc}` : '');
+  document.getElementById('clock').textContent = S.time.text + (S.time.night ? ' · night' : '');
+  const SE = {spring: '🌸 spring', summer: '☀ summer', autumn: '🍂 autumn', winter: '❄ winter'};
+  document.getElementById('seasonchip').textContent = SE[S.season] || '';
+  const wx = document.getElementById('wxchip'); wx.style.display = w ? '' : 'none'; if (w) wx.textContent = `${w.temp}°C, ${w.desc}`;
+  document.getElementById('pipname').textContent = S.name;
+  document.getElementById('brainpill').style.display = S.brain.status === 'error' ? '' : 'none';
   document.getElementById('mood').textContent = S.creature.mood;
   document.getElementById('label').textContent = S.creature.label;
   for (const k of ['energy','hunger','fun','social']) document.getElementById('b-'+k).style.width = S.creature.needs[k]+'%';
@@ -253,17 +901,29 @@ function render(){
   const b = S.brain, be = document.getElementById('brain');
   be.className = 'brain' + (b.status==='error' ? ' err' : '');
   be.textContent = !b.enabled ? 'brain: off (simple instincts only)' :
-    b.status==='error' ? `brain: can't reach ${b.model}. ${b.error}` : `brain: ${b.model} · ${b.status}`;
+    b.status==='error' ? `brain: ${b.friendly || b.error}` : `brain: ${b.source && b.source.startsWith('http') ? b.model : (b.source||b.model)} · ${b.status}`;
   be.textContent += S.version ? `  ·  code: ${S.version}` : '';
 
-  if (S.chat.length !== lastChatLen){
+  const chatKey = S.chat.length + S.name + S.chat.map(m => m.lookup ? m.lookup.status : '').join('');
+  if (chatKey !== lastChatLen){
     const log = document.getElementById('chatlog');
-    log.innerHTML = S.chat.map(m=>`<div class="msg ${m.who}">${esc(m.text)}</div>`).join('') ||
+    log.innerHTML = S.chat.map(m=>`<div class="msg ${m.who}">${m.who === 'creature' ? '<img class="av" src="static/art/pip_avatar.png" alt="">' : ''}<div class="txt">${esc(m.text)}</div>${
+        m.sources ? `<div class="srcs">${m.sources.map(x=>`<a href="${esc(x.url)}" target="_blank">${esc(x.title)}</a>`).join(' · ')}</div>` : ''}</div>${
+        m.lookup && m.lookup.status === 'asking' ? `<div class="ask">${esc(S.name)} would like to search the web for <b>“${esc(m.lookup.query)}”</b>
+          (Wikipedia and DuckDuckGo; only these words are sent).
+          <div class="btns"><button class="yes" onclick="lookupAnswer('${m.lookup.id}', true)">Yes, look it up</button>
+          <button class="no" onclick="lookupAnswer('${m.lookup.id}', false)">No thanks</button></div></div>`
+        : m.lookup && m.lookup.status === 'searching' ? `<div class="ask">Searching for “${esc(m.lookup.query)}”…</div>` : ''}`).join('') ||
       `<div style="color:var(--dim)">${S.name} hasn't talked to anyone yet. Say hello.</div>`;
-    log.scrollTop = log.scrollHeight; lastChatLen = S.chat.length;
+    log.scrollTop = log.scrollHeight; lastChatLen = chatKey;
   }
+  const mn = document.getElementById('mailn'), mu = S.mail ? S.mail.unread_owner : 0;
+  mn.style.display = mu ? '' : 'none'; mn.textContent = mu;
+  if (tab === 'mail' && S.mail && S.mail.unread_owner + S.mail.unread_pip * 100 !== lastMailKey) renderMail();
+  maybeSnap();
   const pend = S.requests.filter(r=>r.status==='pending').length, rn = document.getElementById('reqn');
   rn.style.display = pend ? '' : 'none'; rn.textContent = pend;
+  const rn2 = document.getElementById('reqn2'); rn2.style.display = pend ? '' : 'none'; rn2.textContent = pend;
   if (tab==='req' && !document.activeElement?.classList.contains('note')){
     document.getElementById('p-req').innerHTML = S.requests.map(r=>`
       <div class="req"><div>“${esc(r.message||'')}”</div>
@@ -279,32 +939,834 @@ function render(){
     `<div class="entry"><span class="when">${when(m.t)}</span> ${esc(m.text)}</div>`).join('');
 }
 
+
+// ---------- first-run setup (desktop app) ----------
+const MB = b => (b/1048576).toFixed(0) + ' MB', GB = b => (b/1073741824).toFixed(1) + ' GB';
+let setupDrawn = '';
+function renderSetup(){
+  const st = S.setup, ov = document.getElementById('setup');
+  const show = st && ['needs_setup','downloading','starting','error'].includes(st.status);
+  ov.classList.toggle('on', !!show);
+  if (!show) { setupDrawn = ''; return; }
+  const box = document.getElementById('setupbox');
+  if (st.status === 'downloading' || st.status === 'starting'){
+    const p = st.progress, pct = p.total ? Math.round(p.done/p.total*100) : 0;
+    const html = `<h2>Waking ${esc(S.name)} up…</h2><p>${esc(p.step || 'Getting ready')}</p>
+      <div class="bigbar"><span style="width:${st.status==='starting'?100:pct}%"></span></div>
+      <p>${p.total ? `${MB(p.done)} of ${MB(p.total)} (${pct}%)` : 'This can take a minute the first time.'}</p>
+      ${st.error ? `<p>${esc(st.error)}</p>` : ''}
+      <p>Each file is checked against the fingerprint its source publishes before it's used. You can close this window; the download carries on when you reopen it.</p>`;
+    if (html !== setupDrawn) { box.innerHTML = html; setupDrawn = html; }
+    return;
+  }
+  if (setupDrawn.startsWith('form')) return;  // don't wipe the person's choices while they're deciding
+  setupDrawn = 'form';
+  const hw = st.hardware || {gpus:[], ram_gb:0, recommended:'small'};
+  const rec = hw.recommended;
+  const gpuText = hw.gpus.length ? hw.gpus.map(g => `${esc(g.name)}${g.vram_gb ? ` (${g.vram_gb} GB)` : ''}`).join(', ') : 'no separate graphics card found';
+  const opts = Object.entries(st.models).map(([k,m]) => `
+    <label class="opt"><input type="radio" name="tier" value="${k}" ${k===rec?'checked':''}>
+      <span><b>${esc(m.label)}</b> · ${GB(m.bytes)}${k===rec?'<span class="tag">recommended for this PC</span>':''}
+      <small>For ${esc(m.for)}. From <a href="https://huggingface.co/${esc(m.repo)}" target="_blank">huggingface.co/${esc(m.repo)}</a></small></span></label>`).join('');
+  box.innerHTML = `<h2>Welcome to ${esc(S.name)}'s cottage</h2>
+    <p class="honest">${esc(S.name)} is an <b>AI character</b>. This app was made with <b>Claude</b>, Anthropic's AI, which wrote most of its code.
+      It's free and open source: <a href="https://github.com/razzerspark/pip-cottage" target="_blank">read every line on GitHub</a>.</p>
+    <p>To think and talk, ${esc(S.name)} needs a <b>brain</b>: a small AI model that runs entirely on this PC.
+      Nothing you say to ${esc(S.name)} leaves your computer.</p>
+    <p>This PC: ${gpuText}${hw.ram_gb ? `, ${hw.ram_gb} GB memory` : ''}.</p>
+    ${st.error ? `<p class="honest">Last attempt failed: ${esc(st.error)}</p>` : ''}
+    <label class="opt"><input type="checkbox" id="wx">
+      <span><b>Show the real weather outside ${esc(S.name)}'s window</b>
+      <small>Looks up a rough location (about 10 km) from your internet connection using geojs.io, then the weather from open-meteo.com. The location is never saved or shown.</small></span></label>
+    <div class="choice"><h3>1. Let ${esc(S.name)} download his own brain <span class="tag">easiest</span></h3>
+    <p style="margin:0 0 4px">One click, nothing else to install. Pick a size (the tagged one suits this PC):</p>
+    ${opts}
+    <details><summary style="cursor:pointer;color:var(--dim)">What gets downloaded?</summary><p>A brain also needs the free <b>llama.cpp</b> engine (${MB(st.engine.bytes.vulkan)} for graphics cards, ${MB(st.engine.bytes.cpu)} otherwise),
+      build ${esc(st.engine.build)} from <a href="https://github.com/${esc(st.engine.repo)}" target="_blank">github.com/${esc(st.engine.repo)}</a>.
+      Files are saved in <code>${esc(st.folder)}</code> and every one is checked against the fingerprint its source publishes.</p></details>
+    <div class="row"><button class="go" id="setupgo">Download and wake ${esc(S.name)}</button></div></div>
+    <div class="choice"><h3>2. Use Ollama <span class="tag best">best replies</span></h3>
+    <div id="ollama-setup" class="ollama-panel"><p>Checking for Ollama…</p></div></div>
+    <div class="choice"><h3>3. No brain for now</h3>
+    <p style="margin:0 0 6px">${esc(S.name)} still lives his life, but can't really talk. Nothing is downloaded. You can add a brain any time in Settings.</p>
+    <div class="row"><button class="ghost" id="setupnone">Start with instincts only</button></div></div>`;
+  const go = document.getElementById('setupgo'), wx = () => document.getElementById('wx').checked;
+  go.onclick = async () => {
+    const tier = (box.querySelector('input[name=tier]:checked')||{}).value || '';
+    go.disabled = true; setupDrawn = '';
+    await post('api/setup', {tier, weather: wx()});
+  };
+  document.getElementById('setupnone').onclick = async () => { setupDrawn = ''; await post('api/setup', {tier: '', weather: wx()}); };
+  window.OLLAMA_CHOSEN = async () => { await post('api/settings', {weather: wx()}); setupDrawn = ''; };
+  refreshOllama();
+}
+
+function renderAbout(target='p-about'){
+  const a = S.about || {}, st = S.setup, b = S.brain;
+  const brainLine = !b.enabled ? 'none: simple instincts only' : `${esc(b.source || '')}${b.model ? ` (${esc(b.model)})` : ''}`;
+  document.getElementById(target).innerHTML = `
+    <h3>Credits</h3>
+    <p><b>Pip's Cottage</b> by <b>razzerspark</b>. Built with <b>Claude</b> (Anthropic). Art designed by razzerspark, with help from AI image tools.</p>
+    <h3>Made with AI</h3>
+    <p>${esc(S.name)} is an AI character, and this app was built with <b>Claude</b>, Anthropic's AI, which wrote most of the code.
+      It's free and open source: <a href="https://github.com/razzerspark/pip-cottage" target="_blank">github.com/razzerspark/pip-cottage</a>.</p>
+    <h3>${esc(S.name)}'s brain</h3>
+    <p>${b.enabled ? `${brainLine}. It runs on this ${a.desktop ? 'PC' : 'server'}; conversations aren't sent anywhere else.`
+      : `None yet: ${esc(S.name)} runs on simple instincts and can't talk.`}</p>
+    <h3>What this app connects to</h3>
+    <ul>
+      ${a.desktop ? `<li>Only if you chose a brain: <code>github.com/ggml-org/llama.cpp</code> and <code>huggingface.co</code>, once, to download it.</li>` : ''}
+      <li>${a.weather ? 'Weather is on' : 'Weather is off'}: <code>get.geojs.io</code> for a rough location (kept in memory only) and <code>api.open-meteo.com</code> for the weather.</li>
+      <li>Nothing else. No accounts, no tracking, no analytics.</li>
+    </ul>
+    <h3>What's stored, and where</h3>
+    <p>${esc(S.name)}'s life (memories, diary, chats) and personality: <code>${esc(a.data_dir || '')}</code>.
+      ${st ? `Downloaded brain files: <code>${esc(st.folder)}</code>.` : ''} Nothing is stored anywhere else.</p>
+    ${st ? `<div class="row"><button class="ghost" id="rmbrain">${b.enabled ? 'Remove downloaded brain' : 'Set up a brain'}</button></div>` : ''}
+    <h3>Version</h3><p><code>${esc(S.version || 'local')}</code></p>
+    <h3>Credits</h3>
+    <p>Code and pixel art: written with Claude. Brain engine: llama.cpp (MIT licence).
+      Brain models: Qwen3.5 by the Qwen team, GGUF packaging by Unsloth (see each model page for its licence).
+      Weather: Open-Meteo.</p>`;
+  const rm = document.getElementById('rmbrain');
+  if (rm) rm.onclick = async () => {
+    if (b.enabled && !confirmRemove()) return;
+    await post('api/setup/reset', {}); setupDrawn = '';
+  };
+}
+let rmArmed = false;
+function confirmRemove(){
+  const rm = document.getElementById('rmbrain');
+  if (!rmArmed){ rmArmed = true; rm.textContent = 'Click again to delete the brain files'; setTimeout(()=>{rmArmed=false;},4000); return false; }
+  rmArmed = false; return true;
+}
+
+document.querySelectorAll('.roomtab').forEach(b => b.onclick = () => {
+  follow = b.dataset.room === 'follow';
+  document.querySelector('.roomtab.follow').classList.toggle('on', follow);
+  view = null; if (!follow) setView(b.dataset.room);
+});
+// ---------- main menu & settings ----------
+const menuEl = document.getElementById('menu'), menuBox = document.getElementById('menubox');
+let menuView = 'main', setTab = 'display', SET = null, menuShownOnce = false;
+const desk = () => window.pywebview && window.pywebview.api;
+const sw = (id, on, disabled) => `<div class="switch ${on?'on':''} ${disabled?'off-limits':''}" id="${id}"></div>`;
+async function getJSON(u){ return (await fetch(u)).json(); }
+
+async function openMenu(view='main'){
+  menuView = view; menuEl.classList.add('on');
+  SET = await getJSON('api/settings');
+  drawMenu();
+}
+function closeMenu(){ menuEl.classList.remove('on'); }
+document.getElementById('openmenu').onclick = () => openMenu();
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { menuEl.classList.contains('on') ? (menuView==='main' ? closeMenu() : openMenu('main')) : openMenu(); }
+  if (e.key === 'F11') { e.preventDefault(); setPref({fullscreen: !(SET && SET.fullscreen)}); }
+});
+async function setPref(change){
+  SET = await post('api/settings', change);
+  if ('fullscreen' in change && desk()) desk().set_fullscreen(change.fullscreen);
+  if ('window' in change && desk()) { const [w,h] = change.window.split('x'); desk().set_size(w, h); }
+  if (menuEl.classList.contains('on')) drawMenu();
+}
+
+function drawMenu(){
+  const back = `<div class="row"><button class="ghost" onclick="openMenu('main')">← back</button></div>`;
+  const upd = window.UPD;
+  if (menuView === 'main'){
+    menuBox.innerHTML = `<h2>${esc(S ? S.name : 'Pip')}'s cottage</h2>
+      <div class="sub">${esc(S && S.version || '')} · made with Claude</div>
+      <div class="mlist">
+        <button class="primary" onclick="closeMenu()">Continue</button>
+        <button onclick="openMenu('settings')">Settings</button>
+        <button onclick="openMenu('updates')">Updates${upd && upd.check && upd.check.available ? ' <span class="badge">new</span>' : ''}</button>
+        <button id="menu-saves" onclick="closeMenu(); showTitle()">New game / Load game</button>
+        <button onclick="openTimeline()">${esc(S ? S.name : 'Pip')}'s timeline</button>
+        <button onclick="openMenu('help')">Help</button>
+        <button onclick="openMenu('about')">About &amp; privacy</button>
+        ${desk() ? `<button onclick="quitApp()">Quit</button>` : ''}
+      </div>`;
+    return;
+  }
+  if (menuView === 'help'){
+    const a = S.about || {};
+    menuBox.innerHTML = `<h2>Help</h2><div class="help">
+      <h3>Something not working?</h3><div id="checkbox-h"><div class="row"><button class="go" onclick="runChecks('checkbox-h')">Check my setup</button></div></div>
+      <h3>"Windows protected your PC"</h3>
+      <p>Windows shows this for apps that aren't code-signed (signing costs money every year). Click <b>More info</b>, then <b>Run anyway</b>.
+        Every release is built in public on GitHub, and you can check the download's fingerprint there.</p>
+      <h3>Which brain should I use?</h3>
+      <ul><li><b>${esc(S.name)}'s own brain</b>: easiest. One download, nothing else to install.</li>
+        <li><b>Ollama</b>: the best replies. A free app from <a href="https://ollama.com/download" target="_blank">ollama.com</a>; ${esc(S.name)} can download a model through it for you.</li>
+        <li><b>No brain</b>: ${esc(S.name)} still lives his life, but can't talk.</li></ul>
+      <p>Change it any time: Settings → Brain &amp; weather.</p>
+      <h3>Asking ${esc(S.name)} to do things</h3>
+      <p>Type things like <b>"go to the garden"</b>, <b>"make a coffee"</b> or <b>"come here"</b>, or just <b>click</b> something in a room
+        (the stove, the TV, the pond) and he'll go and do it. <b>Call ${esc(S.name)} here</b> appears when you're looking at a room he isn't in.</p>
+      <h3>Sound</h3><p>The 🔊 button by the menu, or press <b>M</b>, mutes everything. Volume is in Settings → Sound.</p>
+      <h3>Keys</h3><p><b>Esc</b> menu · <b>F11</b> fullscreen · <b>M</b> mute.</p>
+      <h3>Where ${esc(S.name)}'s files are</h3><p><code>${esc(a.data_dir || '')}</code>: his memories, chats and backups. Everything stays on this ${a.desktop ? 'PC' : 'server'}.</p>
+      </div>${back}`;
+    return;
+  }
+  if (menuView === 'about'){
+    menuBox.innerHTML = `<h2>About &amp; privacy</h2><div class="about" id="aboutbox"></div>${back}`;
+    renderAbout('aboutbox'); return;
+  }
+  if (menuView === 'updates') return drawUpdates(back);
+  // settings
+  const tabs = [['display','Display'],['sound','Sound'],['pip','Pip & you'],['brain','Brain & weather'],['system','System']];
+  let body = '';
+  if (setTab === 'display') body = `
+    <div class="set"><div class="what">Fullscreen<small>Also F11. Esc opens this menu.</small></div>${sw('s-fs', SET.fullscreen, !desk())}</div>
+    <div class="set"><div class="what">Window size<small>${desk() ? 'When not fullscreen.' : 'Only in the desktop app.'}</small></div>
+      <select id="s-win" ${desk()?'':'disabled'}>${['1180x760','1440x900','1600x1000','1920x1080'].map(v=>`<option ${v===SET.window?'selected':''}>${v}</option>`).join('')}</select></div>
+    <div class="set"><div class="what">Season<small>Automatic follows the real calendar (flipped for the southern hemisphere when weather is on). Pick one to see it now.</small></div>
+      <select id="s-season">${['auto','spring','summer','autumn','winter'].map(v=>`<option value="${v}" ${v===(SET.season||'auto')?'selected':''}>${v==='auto'?'Automatic':v[0].toUpperCase()+v.slice(1)}</option>`).join('')}</select></div>
+`;
+  if (setTab === 'sound') body = `
+    <div class="set"><div class="what">Sound<small>Room sounds, doors, footsteps and ${esc(S.name)}'s little hoots. Also the 🔊 button or M.</small></div>${sw('s-snd', SET.sound)}</div>
+    <div class="set"><div class="what">Volume<small id="s-volv">${SET.volume}%</small></div><input type="range" id="s-vol" min="0" max="100" value="${SET.volume}"></div>
+    <div class="set"><div class="what">Quiet when the window is hidden<small>Mutes when ${desk() ? 'the window is minimised or in the tray' : 'you switch to another tab'}.</small></div>${sw('s-bg', SET.mute_background)}</div>
+    <p style="color:var(--dim)">Every sound is made by the app itself as it plays. There are no sound files and nothing is downloaded.</p>`;
+  if (setTab === 'pip') body = `
+    <div class="set"><div class="what">${esc(S.name)}'s name</div><input type="text" id="s-cn" value="${esc(SET.creature_name)}" maxlength="24"></div>
+    <div class="set"><div class="what">What ${esc(S.name)} calls you<small>Stays on this ${SET.desktop?'PC':'server'}.</small></div><input type="text" id="s-on" value="${esc(SET.owner_name)}" maxlength="24"></div>
+    <div class="row"><button class="go" id="s-names">Save names</button></div>
+    <div class="set"><div class="what">Describe his actions<small>On: ${esc(S.name)} sometimes adds little actions like *flutters*. Off: he just talks.</small></div>${sw('s-act', SET.describe_actions)}</div>
+    <div class="set"><div class="what">Chatterbox mode<small>On: ${esc(S.name)} gets excited and goes off on happy little tangents about its shows, books and thoughts. Off: short replies that just answer you.</small></div>${sw('s-chat', SET.chatterbox)}</div>
+    <h3 style="margin:18px 0 6px">Personality (soul)</h3>
+    <p style="color:var(--dim);margin:0 0 6px">This is what ${esc(S.name)} reads to know who it is. Change it however you like.</p>
+    <textarea class="soul" id="s-soul">${esc(SET.soul)}</textarea>
+    <div class="row"><button class="go" id="s-soulsave">Save personality</button><button class="ghost" id="s-soulreset">Reset to default</button></div>`;
+  if (setTab === 'brain') { setTimeout(refreshOllama, 0);
+    const b = S.brain;
+    body = `
+    <div class="set"><div class="what">Brain<small>${b.enabled ? esc(b.source || b.model) + (b.model && b.source && !b.source.startsWith('http') ? '' : '') : 'None: simple instincts only'}</small></div></div>
+    ${SET.desktop ? `<div class="row">
+      <button class="ghost" id="s-change">Choose a different brain</button>
+      ${SET.ollama && SET.brain_mode !== 'ollama' ? `<button class="ghost" id="s-ollama">Use Ollama on this PC</button>` : ''}
+      ${SET.brain_mode === 'builtin' ? `<button class="ghost" id="s-remove">Delete downloaded brain</button>` : ''}</div>`
+      : `<p style="color:var(--dim)">On a server, the brain is set with environment variables (see the README).</p>`}
+    <h3 style="margin:14px 0 4px">Ollama</h3><div id="ollama-settings" class="ollama-panel"><p>Checking for Ollama…</p></div>
+    <h3 style="margin:14px 0 4px">Check my setup</h3><div id="checkbox-s"><div class="row"><button class="ghost" onclick="runChecks('checkbox-s')">Check my setup</button></div></div>
+    <div class="set"><div class="what">Let ${esc(S.name)} look things up online<small>${esc(S.name)} asks every time, showing exactly what it wants to search. Only those words are sent, to Wikipedia and DuckDuckGo.</small></div>${sw('s-web', SET.web_lookup)}</div>
+    <div class="set"><div class="what">Real weather outside the window<small>Rough location (about 10 km) from your internet connection via get.geojs.io, weather from api.open-meteo.com. Never saved or shown.</small></div>${sw('s-wx', SET.weather)}</div>`;
+  }
+  if (setTab === 'system') body = `
+    <div class="set"><div class="what">Start ${esc(S.name)} with Windows<small>${SET.can_autostart ? 'Starts quietly in the tray when you log in. You can also turn this off in Task Manager → Startup apps.' : 'Only available in the Windows .exe.'}</small></div>${sw('s-auto', SET.start_with_windows, !SET.can_autostart)}</div>
+    <div class="set"><div class="what">Keep ${esc(S.name)} living when the window is closed<small>${desk() ? `Closing hides the window to the tray (by the clock) so ${esc(S.name)} keeps living. Quit from the tray icon or this menu.` : 'Only in the desktop app.'}</small></div>${sw('s-tray', SET.tray, !desk())}</div>`;
+  menuBox.innerHTML = `<h2>Settings</h2><div class="sub">Changes save straight away.</div>
+    <div class="tabs">${tabs.map(([k,l])=>`<button class="${k===setTab?'on':''}" onclick="setTab='${k}';drawMenu()">${l}</button>`).join('')}</div>${body}${back}`;
+  const on = (id, f) => { const el = document.getElementById(id); if (el && !el.classList.contains('off-limits')) el.onclick = f; };
+  on('s-fs', () => setPref({fullscreen: !SET.fullscreen}));
+  on('s-wx', () => setPref({weather: !SET.weather}));
+  on('s-chat', () => setPref({chatterbox: !SET.chatterbox}));
+  on('s-act', () => setPref({describe_actions: !SET.describe_actions}));
+  on('s-web', () => setPref({web_lookup: !SET.web_lookup}));
+  on('s-auto', () => setPref({start_with_windows: !SET.start_with_windows}));
+  on('s-tray', () => setPref({tray: !SET.tray}));
+  on('s-snd', () => { toggleMute(); });
+  on('s-bg', () => { SND.bgMute = !SET.mute_background; sndApply(); setPref({mute_background: SND.bgMute}); });
+  const vol = document.getElementById('s-vol');
+  if (vol){ vol.oninput = () => { sndInit(); SND.vol = +vol.value; document.getElementById('s-volv').textContent = vol.value + '%'; sndApply(); };
+            vol.onchange = () => setPref({volume: +vol.value}); }
+  const sel = (id, key) => { const el = document.getElementById(id); if (el) el.onchange = () => setPref({[key]: el.value}); };
+  sel('s-win', 'window'); sel('s-season', 'season');
+  const btn = (id, f) => { const el = document.getElementById(id); if (el) el.onclick = f; };
+  btn('s-names', () => setPref({creature_name: document.getElementById('s-cn').value, owner_name: document.getElementById('s-on').value}));
+  btn('s-soulsave', async () => { await post('api/settings/soul', {text: document.getElementById('s-soul').value}); openMenu('settings'); });
+  btn('s-soulreset', async () => { await post('api/settings/soul', {text: ''}); openMenu('settings'); });
+  btn('s-change', async () => { await post('api/brain/change', {}); closeMenu(); setupDrawn=''; });
+  btn('s-ollama', async () => { await post('api/brain/ollama', {}); openMenu('settings'); });
+  btn('s-remove', async () => { const b = document.getElementById('s-remove');
+    if (b.dataset.armed) { await post('api/setup/reset', {}); closeMenu(); setupDrawn=''; }
+    else { b.dataset.armed = 1; b.textContent = 'Click again to delete'; } });
+}
+
+async function drawUpdates(back){
+  const u = window.UPD = await getJSON('api/update');
+  const c = u.check;
+  let status = '';
+  if (!SET.desktop) status = `<p>This ${esc(S.name)} runs on a server and updates itself from GitHub automatically.</p>`;
+  else if (u.ready) status = `<p class="honest">Update downloaded and checked. Restart to finish: ${esc(S.name)} saves first, and nothing of ${esc(S.name)}'s life is changed.</p>
+      <div class="row"><button class="go" onclick="desk() && desk().restart()">Restart now</button></div>`;
+  else if (u.installing) { const [d,t] = u.progress; const pct = t ? Math.round(d/t*100) : 0;
+      status = `<p>Downloading ${esc(c ? c.latest : '')}…</p><div class="bigbar"><span style="width:${pct}%"></span></div><p>${t ? `${MB(d)} of ${MB(t)}` : ''}</p>`;
+      setTimeout(() => menuView==='updates' && menuEl.classList.contains('on') && drawMenu(), 800); }
+  else if (c && c.available) status = `<p class="honest">A new version is available: <b>${esc(c.latest)}</b>${c.test_build ? ' (you are on a test build)' : ''}.</p>
+      <div class="notes">${esc(c.notes || 'No release notes.')}</div>
+      <div class="row">${c.can_install ? `<button class="go" id="u-go">Update to ${esc(c.latest)}</button>` : ''}
+      <a class="ghost" href="${esc(c.page)}" target="_blank" style="text-decoration:none">View on GitHub</a></div>
+      <p style="color:var(--dim)">The new .exe is checked against two fingerprints (the release's .sha256 file and GitHub's own record) before anything is replaced.</p>`;
+  else if (c && c.test_build) status = `<p>You're on a test build, so it won't offer to replace itself. Latest public release: ${esc(c.latest || 'none')}.</p>`;
+  else if (c) status = `<p>You're up to date${c.latest ? ` (latest release: ${esc(c.latest)})` : ''}.</p>`;
+  else status = `<p style="color:var(--dim)">Not checked yet.</p>`;
+  menuBox.innerHTML = `<h2>Updates</h2><div class="sub">You have ${esc(u.version)}</div>
+    ${SET.desktop ? `<div class="set"><div class="what">Check for updates when ${esc(S.name)} starts<small>Asks github.com/razzerspark/pip-cottage for the latest release. Nothing is installed without your click.</small></div>${sw('u-auto', u.auto)}</div>
+    <div class="row"><button class="ghost" id="u-check">Check now</button></div>` : ''}
+    ${u.error ? `<p class="honest">${esc(u.error)}</p>` : ''}${status}${back}`;
+  const a = document.getElementById('u-auto'); if (a) a.onclick = async () => { await post('api/settings', {update_check: !u.auto}); drawMenu(); };
+  const ch = document.getElementById('u-check'); if (ch) ch.onclick = async () => { ch.textContent = 'Checking…'; await getJSON('api/update?check=true'); drawMenu(); };
+  const go = document.getElementById('u-go'); if (go) go.onclick = async () => { await post('api/update/install', {}); drawMenu(); };
+}
+function quitApp(){ if (desk()) desk().quit(); }
+
+// ---------- memories ----------
+async function renderMem(){
+  const d = await getJSON('api/notes');
+  const about = d.notes.filter(n => n.kind === 'about_owner'), talks = d.notes.filter(n => n.kind === 'summary');
+  const row = n => `<div class="note"><span><span class="when">${when(n.t)}</span> ${esc(n.text)}</span><button title="Forget this" onclick="forget('${n.id}')">✕</button></div>`;
+  document.getElementById('p-mem').innerHTML = `
+    <p style="color:var(--dim);margin-top:0">These are the notes ${esc(S.name)} writes after you chat, so it can remember you. Click ✕ to make ${esc(S.name)} forget something.</p>
+    <h3 style="font-size:14px;color:var(--acc)">About ${esc(S.owner)}</h3>${about.map(row).join('') || `<p style="color:var(--dim)">Nothing yet. Chat for a bit and ${esc(S.name)} will start remembering.</p>`}
+    <h3 style="font-size:14px;color:var(--acc)">Conversations</h3>${talks.map(row).join('') || '<p style="color:var(--dim)">None yet.</p>'}
+    <p style="color:var(--dim);font-size:12px;margin-top:14px">Every message is also kept in <code>${esc(d.chat_folder)}</code>.
+      After each memory write, a backup is saved in <code>${esc(d.backups.folder)}</code> (${d.backups.files} backup files: the last 20 of each, plus one a day for 30 days).
+      If a file is ever damaged, ${esc(S.name)} restores the newest good backup by itself.</p>`;
+}
+async function lookupAnswer(id, allow){
+  document.querySelectorAll('.ask button').forEach(b => b.disabled = true);
+  await post('api/lookup/' + id, {allow}); lastChatLen = -1;
+}
+async function forget(id){ await fetch('api/notes/' + id, {method:'DELETE'}); renderMem(); }
+// let Pip know you're here (it greets you after 20+ minutes away)
+async function sayHello(){ if (document.visibilityState === 'visible') { try { await post('api/hello', {}); } catch(e){} } }
+document.addEventListener('visibilitychange', sayHello);
+setInterval(sayHello, 60000);
+setTimeout(sayHello, 1500);
+
 async function poll(){
-  try { S = await (await fetch('api/state')).json(); render(); } catch(e) {}
+  try { S = await (await fetch('api/state')).json(); render(); renderSetup();
+    if (!menuShownOnce && S.about && S.about.desktop && S.setup && !['needs_setup','downloading','starting','error'].includes(S.setup.status) && S.setup.status !== 'idle') {
+      menuShownOnce = true; window.UPD = await getJSON('api/update');
+      // the menu only opens by itself when there's an update to offer; otherwise the game just starts
+      if (window.UPD && window.UPD.check && window.UPD.check.available) openMenu('main'); }  } catch(e) {}
   setTimeout(poll, 1000);
 }
 async function post(url, body){ const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}); return r.json(); }
 async function decide(id, approve){ const n = document.getElementById('n-'+id); await post('api/requests/'+id, {approve, note: n ? n.value : ''}); document.activeElement?.blur(); }
 
-document.querySelectorAll('.tabs button').forEach(b=> b.onclick = ()=>{
-  tab = b.dataset.t;
-  document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on', x===b));
-  document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on', p.id==='p-'+tab));
+// side panel: Chat, Mail and "Pip's life" (life log, requests, diary, memories), plus the gift form
+const LIFE = ['log', 'req', 'diary', 'mem'];
+let lastLife = 'log';
+function showTab(t){
+  if (t === 'life') t = lastLife;
+  if (LIFE.includes(t)) lastLife = t;
+  tab = t; setCollapsed(false);
+  document.querySelectorAll('.side .tabs button[data-t]').forEach(x => x.classList.toggle('on', x.dataset.t === t || (x.dataset.t === 'life' && LIFE.includes(t))));
+  document.getElementById('lifebar').classList.toggle('on', LIFE.includes(t));
+  document.querySelectorAll('#lifebar button').forEach(x => x.classList.toggle('on', x.dataset.t === t));
+  document.querySelectorAll('.side .pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + t));
   if (S) render();
-});
+  if (t === 'mem') renderMem();
+  if (t === 'mail') renderMail();
+}
+document.querySelectorAll('.side .tabs button[data-t], #lifebar button').forEach(b => b.onclick = () => showTab(b.dataset.t));
+document.querySelectorAll('.strip [data-open]').forEach(b => b.onclick = () => showTab(b.dataset.open));
+document.getElementById('giftbtn').onclick = () => showTab(tab === 'gift' ? 'chat' : 'gift');
+function setCollapsed(on){
+  document.body.classList.toggle('collapsed', on);
+  try { localStorage.setItem('pip-panel', on ? 'closed' : 'open'); } catch(e) {}
+}
+document.getElementById('collapse').onclick = () => setCollapsed(true);
+try { if (localStorage.getItem('pip-panel') === 'closed') document.body.classList.add('collapsed'); } catch(e) {}
+document.getElementById('brainpill').onclick = () => openMenu('help');
 document.getElementById('chatform').onsubmit = async e => {
   e.preventDefault(); const i = document.getElementById('chatin'), text = i.value.trim(); if (!text) return;
   i.value = ''; i.disabled = true;
   const log = document.getElementById('chatlog');
   log.insertAdjacentHTML('beforeend', `<div class="msg owner">${esc(text)}</div><div class="msg creature" id="typing">…</div>`);
   log.scrollTop = log.scrollHeight;
-  try { await post('api/chat', {text}); } finally { i.disabled = false; i.focus(); lastChatLen = -1; }
+  try { await post('api/chat', {text, view}); } finally { i.disabled = false; i.focus(); lastChatLen = -1; }
 };
 document.getElementById('giftform').onsubmit = async e => {
   e.preventDefault(); const name = document.getElementById('giftname').value.trim(); if (!name) return;
   await post('api/gift', {kind: document.getElementById('giftkind').value, name});
   document.getElementById('giftname').value = '';
 };
+// ---------- ask Pip to do things: click anything in a room ----------
+// Each rectangle is the furniture as painted in the room art; clicking it sends him to use it, whatever he's doing.
+const HOT = {
+  living: [
+    {a: 'watch', l: 'watch TV', x1: 440, y1: 262, x2: 598, y2: 398},
+    {a: 'gaze', l: 'look out of the window', x1: 588, y1: 108, x2: 748, y2: 248},
+    {a: 'water', l: 'water the plant', x1: 828, y1: 278, x2: 982, y2: 402},
+    {a: 'read', l: 'read a book', x1: 1058, y1: 248, x2: 1212, y2: 402},
+    {a: 'listen', l: 'put a record on', x1: 1268, y1: 296, x2: 1432, y2: 402},
+    {a: 'read', l: 'read a book', x1: 1118, y1: 696, x2: 1224, y2: 764},
+    {a: 'draw', l: 'draw something at the little table', x1: 1200, y1: 596, x2: 1388, y2: 762},
+    {a: 'eat', room: 'living', l: 'have a snack', x1: 196, y1: 816, x2: 314, y2: 898},
+    {a: 'sleep', l: 'have a nap on the rug', x1: 432, y1: 492, x2: 1002, y2: 790},
+    {a: 'visit:kitchen', l: 'go to the kitchen', x1: 0, y1: 560, x2: 80, y2: 840},
+    {a: 'visit:garden', l: 'go out to the garden', x1: 600, y1: 1000, x2: 840, y2: 1086},
+  ],
+  kitchen: [
+    {a: 'fridge', l: 'raid the fridge', x1: 184, y1: 222, x2: 336, y2: 542},
+    {a: 'wash', l: 'do the washing up', x1: 462, y1: 332, x2: 598, y2: 422},
+    {a: 'cook', l: 'cook something', x1: 842, y1: 366, x2: 998, y2: 542},
+    {a: 'coffee', l: 'make a coffee', x1: 1102, y1: 296, x2: 1192, y2: 402},
+    {a: 'dine', l: 'have a meal at the table', x1: 488, y1: 598, x2: 1032, y2: 832},
+    {a: 'eat', room: 'kitchen', l: 'have a snack', x1: 202, y1: 856, x2: 314, y2: 928},
+    {a: 'visit:living', l: 'go to the living room', x1: 0, y1: 590, x2: 92, y2: 920},
+  ],
+  garden: [
+    {a: 'open:mail', full: 'Open the mailbox', x1: 913, y1: 652, x2: 1007, y2: 780},
+    {a: 'campfire', l: 'sit by the campfire', x1: 58, y1: 378, x2: 528, y2: 540},
+    {a: 'pond', l: 'watch the koi from the dock', x1: 78, y1: 566, x2: 612, y2: 882},
+    {a: 'tend', l: 'tend the vegetables', x1: 958, y1: 448, x2: 1322, y2: 692, not: ['winter']},
+    {a: 'flowers', l: 'smell the flowers', x1: 568, y1: 288, x2: 882, y2: 406, not: ['winter']},
+    {a: 'flowers', l: 'smell the sunflowers', x1: 1352, y1: 418, x2: 1492, y2: 640, not: ['winter']},
+    {a: 'bees', l: 'visit the bees', x1: 1342, y1: 638, x2: 1448, y2: 772, not: ['winter']},
+    {a: 'rake', l: 'rake up the leaves', x1: 720, y1: 600, x2: 850, y2: 680, not: ['spring', 'summer', 'winter']},
+    {a: 'greenhouse', l: 'potter in the greenhouse', x1: 1214, y1: 98, x2: 1472, y2: 410},
+    {a: 'stargaze', l: 'look at the stars', x1: 690, y1: 418, x2: 942, y2: 662, night: true},
+    {a: 'visit:living', l: 'go back inside', x1: 882, y1: 236, x2: 978, y2: 370},
+  ],
+};
+let hover = null, ripple = null;
+function artPos(e){ const r = cv.getBoundingClientRect(); return {x: (e.clientX - r.left) / r.width * cv.width, y: (e.clientY - r.top) / r.height * cv.height}; }
+function hotAt(p){
+  if (!S || !view) return null;
+  return (HOT[view] || []).find(h => (!h.night || isNight()) && !(h.not || []).includes(season()) && p.x >= h.x1 && p.x <= h.x2 && p.y >= h.y1 && p.y <= h.y2) || null;
+}
+cv.addEventListener('mousemove', e => { hover = hotAt(artPos(e)); cv.style.cursor = hover ? 'pointer' : ''; });
+cv.addEventListener('mouseleave', () => { hover = null; cv.style.cursor = ''; });
+cv.addEventListener('click', async e => {
+  const p = artPos(e), h = hotAt(p);
+  if (!h) return;
+  ripple = {x: p.x, y: p.y, t0: performance.now()}; sndClick();
+  if (h.a.startsWith('open:')) return showTab(h.a.slice(5));
+  askPip(h.a, h.room);
+});
+async function askPip(action, room){
+  try {
+    const r = await post('api/command', room ? {action, room} : {action});
+    if (r.said && S){ S.creature.thought = r.said; S.creature.thought_at = Date.now() / 1000; }
+  } catch(e) {}
+}
+document.getElementById('callhere').onclick = () => { sndClick(); askPip('visit:' + view); };
+function rrect(x, y, w, h, r){ g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+function drawHover(t){
+  if (ripple){ const k = (performance.now() - ripple.t0) / 500;
+    if (k >= 1) ripple = null;
+    else { g.strokeStyle = `rgba(255,236,180,${1 - k})`; g.lineWidth = 5; g.beginPath(); g.arc(ripple.x, ripple.y, 12 + k * 60, 0, 7); g.stroke(); } }
+  const h = hover;
+  if (!h || !(HOT[view] || []).includes(h)) return;
+  g.save();
+  g.strokeStyle = `rgba(255,236,180,${.55 + .25 * Math.sin(t / 250)})`; g.lineWidth = 4; g.setLineDash([14, 10]); g.lineDashOffset = -t / 40;
+  rrect(h.x1, h.y1, h.x2 - h.x1, h.y2 - h.y1, 14); g.stroke(); g.setLineDash([]);
+  const label = h.full || `Ask ${S.name} to ${h.l}`;
+  g.font = 'bold 30px ui-monospace, Consolas, monospace';
+  const tw = g.measureText(label).width;
+  const lx = Math.max(10, Math.min(cv.width - tw - 38, (h.x1 + h.x2) / 2 - tw / 2 - 14));
+  let ly = h.y1 - 56; if (ly < 10) ly = Math.min(cv.height - 54, h.y2 + 12);
+  g.fillStyle = 'rgba(30,22,40,.88)'; rrect(lx, ly, tw + 28, 44, 10); g.fill();
+  g.fillStyle = '#ffe9b0'; g.fillText(label, lx + 14, ly + 31);
+  g.restore();
+}
+
+// ---------- sound: every effect is made right here with Web Audio (no sound files, nothing downloaded) ----------
+const SND = {ctx: null, out: null, mus: null, buf: {}, L: {}, next: {}, on: true, vol: 60, bgMute: true,
+             lastThought: null, music: null};
+function noiseBuf(c, kind){
+  const n = c.sampleRate * 3, b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
+  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, last = 0;
+  for (let i = 0; i < n; i++){
+    const w = Math.random() * 2 - 1;
+    if (kind === 'white') d[i] = w * .5;
+    else if (kind === 'pink'){ b0 = .99886*b0 + w*.0555179; b1 = .99332*b1 + w*.0750759; b2 = .969*b2 + w*.153852; b3 = .8665*b3 + w*.3104856;
+      b4 = .55*b4 + w*.5329522; b5 = -.7616*b5 - w*.016898; d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w*.5362) * .11; b6 = w*.115926; }
+    else { last = (last + .02 * w) / 1.02; d[i] = last * 3.5; }
+  }
+  const f = 2000;   // fade the loop point so it never clicks
+  for (let i = 0; i < f; i++){ const k = i / f; d[n - f + i] = d[n - f + i] * (1 - k) + d[i] * k; }
+  return b;
+}
+function layer(name, spec, dest){
+  const c = SND.ctx; let src;
+  if (spec.noise){ src = c.createBufferSource(); src.buffer = SND.buf[spec.noise]; src.loop = true; src.loopEnd = 3 - 2000 / c.sampleRate; src.start(0, Math.random() * 2.5); }
+  else { src = c.createOscillator(); src.type = spec.osc; src.frequency.value = spec.f; src.start(); }
+  let last = src;
+  for (const [type, f, q] of spec.filters || []){ const bq = c.createBiquadFilter(); bq.type = type; bq.frequency.value = f; if (q) bq.Q.value = q; last.connect(bq); last = bq; }
+  if (spec.lfo){                      // a slow swell (wind, breathing) or a fast flutter (bees, chatter)
+    const am = c.createGain(); am.gain.value = 1 - spec.lfo[1]; last.connect(am); last = am;
+    const o = c.createOscillator(), d = c.createGain(); o.frequency.value = spec.lfo[0]; d.gain.value = spec.lfo[1]; o.connect(d); d.connect(am.gain); o.start();
+  }
+  if (spec.vib){ const o = c.createOscillator(), d = c.createGain(); o.frequency.value = spec.vib[0]; d.gain.value = spec.vib[1]; o.connect(d); d.connect(src.frequency); o.start(); }
+  const g2 = c.createGain(); g2.gain.value = 0; last.connect(g2); g2.connect(dest || SND.out);
+  SND.L[name] = {g: g2, cur: 0};
+}
+function sndInit(){
+  if (SND.ctx){ if (SND.ctx.state === 'suspended') SND.ctx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+  const c = SND.ctx = new AC();
+  const comp = c.createDynamicsCompressor(); comp.connect(c.destination);
+  SND.master = c.createGain(); SND.master.gain.value = 0; SND.master.connect(comp);
+  SND.out = c.createGain(); SND.out.connect(SND.master);
+  for (const k of ['white', 'pink', 'brown']) SND.buf[k] = noiseBuf(c, k);
+  // the record player: notes go through a warm, slightly muffled "lo-fi" filter
+  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400; SND.mus = c.createGain(); SND.mus.connect(lp);
+  const mg = c.createGain(); mg.gain.value = 0; lp.connect(mg); mg.connect(SND.out); SND.L.music = {g: mg, cur: 0};
+  layer('roomtone', {noise: 'brown', filters: [['lowpass', 180]]});
+  layer('rainIn', {noise: 'pink', filters: [['highpass', 700], ['lowpass', 3200]]});
+  layer('rainOut', {noise: 'pink', filters: [['highpass', 350], ['lowpass', 7000]]});
+  layer('wind', {noise: 'pink', filters: [['lowpass', 520]], lfo: [.09, .7]});
+  layer('waterfall', {noise: 'white', filters: [['bandpass', 1100, .5], ['lowpass', 4000]]});
+  layer('fire', {noise: 'brown', filters: [['lowpass', 260]], lfo: [.6, .3]});
+  layer('bees', {osc: 'sawtooth', f: 212, filters: [['lowpass', 650]], vib: [7, 9], lfo: [.35, .5]});
+  layer('tvHiss', {noise: 'white', filters: [['bandpass', 3200, .8]]});
+  layer('tvTalk', {noise: 'pink', filters: [['bandpass', 650, 1.4]], lfo: [3.3, .85]});
+  layer('breath', {noise: 'pink', filters: [['bandpass', 380, 1.2]], lfo: [.22, .95]});
+  layer('fridge', {osc: 'sine', f: 58, filters: [['lowpass', 300]]});
+  layer('fridge2', {osc: 'triangle', f: 116, filters: [['lowpass', 400]]});
+  layer('sizzle', {noise: 'white', filters: [['highpass', 2600]], lfo: [5.5, .4]});
+  layer('tap', {noise: 'pink', filters: [['bandpass', 1500, .6]], lfo: [9, .15]});
+  layer('pour', {noise: 'pink', filters: [['bandpass', 2300, .9]], lfo: [7, .3]});
+  layer('gurgle', {noise: 'brown', filters: [['bandpass', 800, 3]], lfo: [11, .8]});
+  sndApply();
+}
+['pointerdown', 'keydown'].forEach(ev => addEventListener(ev, sndInit, {capture: true}));
+setTimeout(sndInit, 300);   // the desktop app lets sound start straight away; browsers wait for your first click
+function sndApply(){
+  const b = document.getElementById('mute');
+  b.textContent = SND.on ? '🔊' : '🔇';
+  b.title = SND.on ? 'Sound on: click or press M to mute' : 'Muted: click or press M for sound';
+  if (!SND.ctx) return;
+  const hidden = document.visibilityState === 'hidden' && SND.bgMute;
+  const v = SND.on && !hidden ? Math.pow(SND.vol / 100, 2) * 3.2 : 0;
+  SND.master.gain.setTargetAtTime(v, SND.ctx.currentTime, .15);
+}
+document.addEventListener('visibilitychange', sndApply);
+function toggleMute(){ SND.on = !SND.on; sndInit(); sndApply(); setPref({sound: SND.on}); }
+document.getElementById('mute').onclick = toggleMute;
+document.addEventListener('keydown', e => {
+  if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) toggleMute();
+});
+getJSON('api/settings').then(s => { SET = SET || s; SND.on = s.sound !== false; SND.vol = s.volume ?? 60; SND.bgMute = s.mute_background !== false; sndApply(); }).catch(() => {});
+
+const live = () => SND.ctx && SND.on && SND.ctx.state === 'running';
+function setL(name, v, tau = .4){ const l = SND.L[name]; if (!l) return; if (Math.abs(l.cur - v) > .0004){ l.g.gain.setTargetAtTime(v, SND.ctx.currentTime, tau); l.cur = v; } }
+function blip(at, f0, f1, dur, vol, type = 'sine', dest){
+  const c = SND.ctx, o = c.createOscillator(), g2 = c.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, at); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), at + dur);
+  g2.gain.setValueAtTime(0, at); g2.gain.linearRampToValueAtTime(vol, at + Math.min(.012, dur / 4)); g2.gain.exponentialRampToValueAtTime(.0001, at + dur);
+  o.connect(g2); g2.connect(dest || SND.out); o.start(at); o.stop(at + dur + .05);
+}
+function burst(at, dur, vol, filt, noise = 'white', attack = .002){
+  const c = SND.ctx, s = c.createBufferSource(), g2 = c.createGain(); s.buffer = SND.buf[noise];
+  let last = s;
+  if (filt){ const bq = c.createBiquadFilter(); bq.type = filt[0]; bq.frequency.value = filt[1]; if (filt[2]) bq.Q.value = filt[2]; s.connect(bq); last = bq; }
+  g2.gain.setValueAtTime(0, at); g2.gain.linearRampToValueAtTime(vol, at + attack); g2.gain.exponentialRampToValueAtTime(.0001, at + dur);
+  last.connect(g2); g2.connect(SND.out); s.start(at, Math.random() * 2); s.stop(at + dur + .05);
+}
+function due(k, min, max){                       // random-but-natural timing for chirps, pops, bubbles...
+  const now = SND.ctx.currentTime;
+  if (!SND.next[k] || SND.next[k] < now - 1) SND.next[k] = now + Math.random() * max;
+  if (SND.next[k] > now + .05) return null;
+  const at = Math.max(SND.next[k], now); SND.next[k] = at + min + Math.random() * (max - min); return at;
+}
+function sndClick(){ sndInit(); if (!live()) return; const t = SND.ctx.currentTime; blip(t, 520, 880, .09, .12); }
+function sndStep(){
+  if (!live() || walker.room !== view) return;
+  const t = SND.ctx.currentTime;
+  if (view === 'garden') burst(t, .06, .05, ['bandpass', 2800, .8]);              // soft steps on grass
+  else { burst(t, .04, .09, ['lowpass', 900]); blip(t, 190, 120, .04, .03); }   // little taps on the floorboards
+}
+function sndDoor(rooms){
+  if (!live() || !rooms.includes(view)) return;
+  const c = SND.ctx, t = c.currentTime + .05;
+  const o = c.createOscillator(), wob = c.createOscillator(), wg = c.createGain(), bp = c.createBiquadFilter(), g2 = c.createGain();
+  o.type = 'sawtooth'; o.frequency.setValueAtTime(96, t); o.frequency.linearRampToValueAtTime(68, t + .45);   // a wooden creak
+  wob.frequency.value = 23; wg.gain.value = 14; wob.connect(wg); wg.connect(o.frequency);
+  bp.type = 'bandpass'; bp.frequency.value = 1150; bp.Q.value = 6;
+  g2.gain.setValueAtTime(0, t); g2.gain.linearRampToValueAtTime(.11, t + .05); g2.gain.linearRampToValueAtTime(.07, t + .35); g2.gain.linearRampToValueAtTime(0, t + .5);
+  o.connect(bp); bp.connect(g2); g2.connect(SND.out); o.start(t); wob.start(t); o.stop(t + .55); wob.stop(t + .55);
+  blip(t + .62, 120, 45, .3, .45); burst(t + .62, .14, .22, ['lowpass', 500]); burst(t + .7, .025, .1, ['highpass', 2500]);   // shut + latch
+}
+function music(on){
+  if (!on){ SND.music = null; return; }
+  const c = SND.ctx, now = c.currentTime, key = S.creature.label, h = hash(key);
+  if (!SND.music || SND.music.key !== key) SND.music = {key, t: now + .2, i: 0};
+  const m = SND.music, beat = 60 / (66 + h % 26), root = 48 + h % 12, mtof = n => 440 * Math.pow(2, (n - 69) / 12);
+  const progs = [[[0,4,7,11],[9,12,16,19],[5,9,12,16],[7,11,14,17]], [[0,3,7,10],[5,8,12,15],[8,12,15,19],[7,10,14,17]],
+                 [[0,4,7,11],[5,9,12,16],[2,5,9,12],[7,11,14,17]]];
+  const prog = progs[h % 3], scale = (h % 3) === 1 ? [0,3,5,7,10] : [0,2,4,7,9];
+  const rnd = i => { const x = Math.sin(h * .0137 + i * 12.9898) * 43758.5453; return x - Math.floor(x); };   // each song has its own tune
+  while (m.t < now + .3){
+    const i = m.i, e = i % 8, ch = prog[Math.floor(i / 8) % 4];
+    if (e === 0){ ch.forEach(n => blip(m.t, mtof(root + n), mtof(root + n), beat * 3.6, .03, 'triangle', SND.mus));
+                  blip(m.t, mtof(root - 12 + ch[0]), mtof(root - 12 + ch[0]), beat * 1.8, .09, 'sine', SND.mus); blip(m.t, 110, 48, .14, .12, 'sine', SND.mus); }
+    if (e === 4){ blip(m.t, mtof(root - 12 + ch[2]), mtof(root - 12 + ch[2]), beat * 1.8, .07, 'sine', SND.mus); blip(m.t, 110, 48, .14, .08, 'sine', SND.mus); }
+    if (rnd(i % 32) < .42){ const n = root + 12 + scale[Math.floor(rnd(i % 32 + 99) * 5)] + (rnd(i % 32 + 7) < .3 ? 12 : 0);
+                            blip(m.t, mtof(n), mtof(n), beat * .9, .045, 'triangle', SND.mus); }
+    if (e % 2 === 1) burst(m.t, .035, .018, ['highpass', 7000]);
+    m.t += beat / 2; m.i++;
+  }
+}
+function sndUpdate(t){
+  if (!SND.ctx) return;
+  const c = S.creature, now = SND.ctx.currentTime, k = wxKind(), wet = ['rain', 'storm'].includes(k), night = isNight();
+  const here = r => view === r ? 1 : 0, at = a => doingHere(c, a) && walker.room === view;
+  const lit = S.time.hour >= 17 || S.time.hour < 2;
+  // ambience of the room on screen (crossfades when you switch rooms)
+  setL('roomtone', view === 'garden' ? 0 : .05);
+  setL('rainIn', wet ? (view === 'living' ? .07 : view === 'kitchen' ? .05 : 0) * (k === 'storm' ? 1.5 : 1) : 0);
+  setL('rainOut', wet ? here('garden') * .13 * (k === 'storm' ? 1.5 : 1) : 0);
+  setL('wind', here('garden') * (k === 'storm' ? .14 : .05));
+  const sea = season();
+  setL('waterfall', sea === 'winter' ? 0 : here('garden') * .045);
+  setL('fire', here('garden') * (lit ? .07 : .035));
+  setL('bees', !night && !wet && sea !== 'winter' ? here('garden') * (at('bees') ? .028 : .009) : 0);
+  setL('tvHiss', at('watch') ? .012 : 0);
+  setL('tvTalk', at('watch') ? .08 * (.55 + .45 * Math.sin(t / 900) * Math.sin(t / 370)) : 0, .08);
+  setL('breath', at('sleep') ? .09 : 0);
+  setL('fridge', here('kitchen') * (at('fridge') ? .06 : .025)); setL('fridge2', here('kitchen') * (at('fridge') ? .02 : .006));
+  setL('sizzle', at('cook') ? .035 : 0);
+  setL('tap', at('wash') ? .07 : 0);
+  setL('pour', at('water') || at('tend') ? .04 : 0);
+  setL('gurgle', at('coffee') ? .05 : 0);
+  setL('music', at('listen') ? .9 : 0, .6);
+  if (!live()) return;
+  music(doingHere(c, 'listen'));
+  if (doingHere(c, 'listen') && view === 'living'){ let a; if ((a = due('crackle', .05, .45))) burst(a, .006, .03 + Math.random() * .03, ['highpass', 3000]); }
+  // little moments
+  let a;
+  if (!night && !wet && view !== 'kitchen' && (a = due('bird', sea === 'winter' ? 6 : 1.5, sea === 'winter' ? 20 : 7))){          // birdsong (muffled through the living room window)
+    const v = view === 'garden' ? .035 : .008, base = 2200 + Math.random() * 2000, n = 2 + Math.floor(Math.random() * 5), up = Math.random() < .5;
+    for (let i = 0; i < n; i++){ const d = .05 + Math.random() * .07, f = base * (1 + (Math.random() - .5) * .3); blip(a, f, up ? f * 1.4 : f * .7, d, v); a += d + .05 + Math.random() * .08; }
+  }
+  if (night && !wet && sea !== 'winter' && view !== 'kitchen' && (a = due('cricket', .7, 1.6))){       // crickets at night
+    const v = view === 'garden' ? .022 : .005, f = Math.random() < .5 ? 4400 : 3900;
+    for (let i = 0; i < 3; i++) blip(a + i * .05, f, f, .022, v);
+  }
+  if (view === 'garden' && (a = due('pop', .05, lit ? .4 : .9))) burst(a, .008 + Math.random() * .014, (lit ? .05 : .025) + Math.random() * .07, ['highpass', 1300]);   // the fire crackles
+  if (view === 'garden' && !wet && sea !== 'winter' && (a = due('plip', 1.2, 5))) blip(a, 600 + Math.random() * 500, 1300, .06, .02);   // the koi break the surface
+  if (k === 'storm' && (a = due('thunder', 14, 40))) burst(a, 3, view === 'garden' ? .5 : .25, ['lowpass', 140], 'brown', .3);
+  if (view === 'kitchen' && (a = due('bubble', at('cook') ? .07 : .5, at('cook') ? .25 : 1.8))) { const f = 240 + Math.random() * 300; blip(a, f, f * 1.9, .05, at('cook') ? .05 : .015); }
+  if (at('coffee') && (a = due('drip', .25, .8))) blip(a, 900, 1500, .03, .045);
+  if ((at('eat') || at('dine')) && (a = due('munch', .22, .45))) burst(a, .05, .06, ['bandpass', 1800, 1.2]);
+  if (at('read') && (a = due('page', 5, 14))) burst(a, .3, .05, ['bandpass', 4200, .6], 'white', .08);
+  if ((at('draw') || at('greenhouse')) && (a = due('pencil', .3, 1.2))) burst(a, .14, .025, ['bandpass', 5200, 2]);
+  // a tiny hoot whenever Pip says something, if he's on screen
+  if (SND.lastThought !== c.thought_at){
+    if (SND.lastThought !== null && walker.room === view && !(c.action === 'sleep' && c.phase === 'do')){ blip(now, 820, 1050, .08, .06); blip(now + .1, 1000, 760, .1, .05); }
+    SND.lastThought = c.thought_at;
+  }
+}
+
+// ---------- splash: shows while the art loads and Pip's brain wakes, then fades into the cottage ----------
+const SPLASH = {el: document.getElementById('splash'), t0: performance.now(), done: false, frames: []};
+(function(){
+  const art = new Image();
+  art.onload = () => { for (const sel of ['.art', '.blur']) SPLASH.el.querySelector(sel).style.backgroundImage = `url(${art.src})`; };
+  art.src = 'static/art/splash_screen.webp';   // if it's missing, the plain dark background stays and nothing breaks
+  for (let i = 1; i <= 4; i++) SPLASH.frames.push(img(`static/sprites/pip_bob_${i}.png`));
+})();
+function splashTick(t){
+  if (SPLASH.done) return;
+  const c = SPLASH.el.querySelector('.bob'), x = c.getContext('2d'), f = SPLASH.frames[Math.floor(t / 180) % 4];
+  x.imageSmoothingEnabled = false; x.clearRect(0, 0, 64, 64); if (f && f.complete && f.naturalWidth) x.drawImage(f, 0, 0);
+  // real progress: the room art and sprites loading, Pip's world arriving, and his brain waking up
+  const pics = [...Object.values(R).map(r => r.img), ...Object.values(SPR)];
+  const loaded = pics.filter(i => i.complete).length / pics.length;
+  const st = S && S.setup ? S.setup.status : null;
+  const brainReady = !!S && (!st || ['ready', 'instincts', 'needs_setup', 'error', 'downloading', 'idle'].includes(st));
+  const waited = (t - SPLASH.t0) / 1000;
+  const bar = SPLASH.el.querySelector('.bar'), msg = SPLASH.el.querySelector('.msg');
+  const waking = S && st === 'starting';
+  bar.classList.toggle('wait', !!waking);
+  bar.querySelector('span').style.width = Math.round((loaded * .6 + (S ? .25 : 0) + (brainReady ? .15 : 0)) * 100) + '%';
+  msg.textContent = loaded < 1 ? 'Lighting the lanterns…' : !S ? 'Opening the cottage…' : waking ? `Waking ${S.name} up…` : 'Here we go!';
+  // fade out once everything's ready (shown for at least a moment so it isn't a flash); never longer than 15 s
+  if ((loaded >= 1 && S && brainReady && waited > 1.4) || (S && waited > 15)){
+    SPLASH.done = true; SPLASH.el.classList.add('gone'); setTimeout(() => SPLASH.el.remove(), 800);
+    const firstRun = S.setup && ['needs_setup', 'downloading'].includes(S.setup.status);
+    if (!firstRun) showTitle().catch(() => {});
+    return;
+  }
+  requestAnimationFrame(splashTick);
+}
+requestAnimationFrame(splashTick);
+
+// ---------- Ollama helper panel (first-run screen and Settings) and "Check my setup" ----------
+let OLL = null, ollTimer = null;
+function ollamaHTML(o){
+  const p = o.pull || {}, pulling = p.status && !['', 'done', 'error'].includes(p.status);
+  const name = esc(S ? S.name : 'Pip');
+  if (pulling){
+    const pct = p.total ? Math.round(p.done / p.total * 100) : 0;
+    return `<p>Downloading <b>${esc(p.model)}</b> through Ollama… ${p.total ? `${MB(p.done)} of ${MB(p.total)} (${pct}%)` : esc(p.status)}</p>
+      <div class="bigbar"><span style="width:${pct}%"></span></div><p>${name} will switch to it by himself when it's done.</p>`;
+  }
+  if (p.status === 'done' && p.model) return `<p>✅ <b>${esc(p.model)}</b> is ready, and ${name} is using it.</p>`;
+  const err = p.status === 'error' ? `<p class="honest">The download stopped: ${esc(p.error)}. You can try again.</p>` : '';
+  if (o.running && o.models.length) return `${err}<p>✅ Ollama is running with ${o.models.length} model(s).</p>
+    <div class="row"><button class="go" onclick="useOllama()">Use Ollama for ${name}</button></div>`;
+  if (o.running) return `${err}<p>✅ Ollama is running, but it has no models yet.</p>
+    <div class="row"><button class="go" onclick="pullModel('${esc(o.suggest.model)}')">Download ${esc(o.suggest.model)} for ${name} (${esc(o.suggest.size)})</button></div>
+    <p><small>Picked to suit this PC. Downloaded from Ollama's library, through Ollama.</small></p>`;
+  if (o.installed) return `<p>⚠️ Ollama is installed but not open.</p>
+    <div class="row"><button class="go" onclick="openOllama()">Open Ollama</button><button class="ghost" onclick="refreshOllama()">Check again</button></div>`;
+  return `<p>Ollama is a free app that runs AI models on your PC. With it, ${name}'s replies are smarter.</p>
+    <div class="row"><a class="go btnlink" href="${esc(o.download_page)}" target="_blank">Get Ollama</a><button class="ghost" onclick="refreshOllama()">Check again</button></div>
+    <p><small>Install it, open it, then click <b>Check again</b>. ${name} can then download a model through it for you.</small></p>`;
+}
+async function refreshOllama(){
+  const panels = [...document.querySelectorAll('.ollama-panel')];
+  if (!panels.length){ clearInterval(ollTimer); ollTimer = null; return; }
+  try { OLL = await getJSON('api/ollama'); } catch(e){ return; }
+  const html = ollamaHTML(OLL);
+  panels.forEach(p => { if (p.dataset.h !== html){ p.innerHTML = html; p.dataset.h = html; } });
+  if (!ollTimer) ollTimer = setInterval(refreshOllama, 2500);
+}
+async function useOllama(){ await post('api/brain/ollama', {}); if (window.OLLAMA_CHOSEN) await window.OLLAMA_CHOSEN(); refreshOllama(); }
+async function pullModel(m){ await post('api/ollama/pull', {model: m}); if (window.OLLAMA_CHOSEN) await post('api/settings', {weather: !!document.getElementById('wx')?.checked}); refreshOllama(); }
+async function openOllama(){ try { await post('api/ollama/start', {}); } catch(e){} setTimeout(refreshOllama, 3000); }
+async function runChecks(id){
+  const box = document.getElementById(id); box.innerHTML = '<p>Checking…</p>';
+  const r = await getJSON('api/check'), icon = {good: '✅', warn: '⚠️', bad: '❌', info: 'ℹ️'};
+  box.innerHTML = `<ul class="checks">${r.checks.map(c => `<li>${icon[c.ok] || ''} <b>${esc(c.what)}</b>: ${esc(c.says)}${c.fix ? `<small>${esc(c.fix)}</small>` : ''}</li>`).join('')}</ul>
+    <div class="row"><button class="ghost" onclick="runChecks('${id}')">Check again</button></div>`;
+}
+
+// ---------- the mailbox: letters, writing to Pip, and Pip's friends ----------
+let MAIL = null, lastMailKey = -1, openLetter = null, editFriend = null;
+const portrait = (who) => {
+  if (who === 'owner') return '';
+  if (who === 'pip') return 'static/art/pip_avatar.png';
+  const c = MAIL && MAIL.cast.find(c => c.id === who);
+  return c && c.portrait ? `static/art/${c.portrait}` : '';
+};
+async function renderMail(){
+  MAIL = await getJSON('api/mail');
+  lastMailKey = S && S.mail ? S.mail.unread_owner + S.mail.unread_pip * 100 : -1;
+  const box = document.getElementById('p-mail'), name = esc(S.name), where = S.about && S.about.desktop ? 'PC' : 'server';
+  const letters = MAIL.letters.map(l => {
+    const pic = portrait(l.from), open = openLetter === l.id, unread = !l.read_by_owner;
+    const to = l.to === 'pip' ? name : l.to === 'owner' ? 'you' : esc(l.to);
+    return `<div class="letter ${unread ? 'unread' : ''}" onclick="toggleLetter('${l.id}')">
+      ${pic ? `<img src="${pic}" alt="">` : `<div class="me">✉</div>`}
+      <div class="lt"><div><b>${esc(l.from === 'owner' ? 'You' : l.from_name)}</b> → ${to} <span class="kind">${esc(l.kind)}${l.place ? ' · ' + esc(l.place.replace('_', ' ')) : ''}</span>
+        <span class="when">${when(l.t)}</span>${unread ? ' <span class="dot">new</span>' : ''}</div>
+        ${open ? `<div class="paper">${esc(l.body)}</div>${l.reaction ? `<div class="react">${name}: “${esc(l.reaction)}”</div>` : (l.to === 'pip' && !l.read_by_pip ? `<div class="react">${name} hasn't opened this yet.</div>` : '')}`
+               : `<div class="peek">${esc(l.body.slice(0, 90))}${l.body.length > 90 ? '…' : ''}</div>`}</div></div>`;
+  }).join('') || `<p style="color:var(--dim)">No post yet. Letters arrive now and then; the flag on the mailbox in the garden goes up when there's something for ${name}.</p>`;
+  const friends = MAIL.cast.map(c => editFriend === c.id ? `
+    <div class="friend"><div class="ff"><input id="ef-name" value="${esc(c.name)}" maxlength="30"><input id="ef-who" value="${esc(c.who)}" maxlength="120" placeholder="who they are">
+      <textarea id="ef-det" maxlength="400" placeholder="a few harmless details">${esc(c.details || '')}</textarea>
+      <div class="btns"><button class="yes" onclick="saveFriend('${c.id}')">save</button><button class="no" onclick="editFriend=null;renderMail()">cancel</button></div></div></div>` : `
+    <div class="friend">${c.portrait ? `<img src="static/art/${c.portrait}" alt="">` : `<div class="me">☺</div>`}
+      <div><b>${esc(c.name)}</b>${c.added_by_you ? ' <span class="kind">added by you</span>' : ''}<br><small>${esc(c.who)}</small>
+      ${c.added_by_you ? `<div class="btns"><button class="no" onclick="editFriend='${c.id}';renderMail()">edit</button><button class="no" onclick="removeFriend('${c.id}')">remove</button></div>` : ''}</div></div>`).join('');
+  box.innerHTML = `
+    <p class="fic">Letters here are part of ${name}'s story: written by ${name}'s friends (made-up characters) or by ${name} himself, not by real people. Everything stays on this ${where}.</p>
+    <div class="write"><textarea id="mail-body" placeholder="Write a letter to ${name}…" maxlength="2000"></textarea>
+      <div class="btns"><button class="yes" onclick="sendLetter()">send to ${name}</button><span id="mail-sent" style="color:var(--dim)"></span></div></div>
+    <h3>Post</h3>${letters}
+    <h3>${name}'s friends</h3>${friends}
+    <details class="addf"><summary>Add a friend to ${name}'s world</summary>
+      <p><small>You can add someone from your own life as a character, like a friend you talk about. Only add people who'd be happy to appear.
+        ${name} uses only what you write here (never your chats), it stays on this ${where}, and their letters are clearly marked as fiction. You can change or remove them any time.</small></p>
+      <input id="nf-name" placeholder="name (a nickname is fine)" maxlength="30"><input id="nf-who" placeholder="who they are, e.g. my best friend who loves fishing" maxlength="120">
+      <textarea id="nf-det" placeholder="a few harmless details for their letters (optional)" maxlength="400"></textarea>
+      <div class="btns"><button class="yes" onclick="addFriend()">add friend</button></div></details>`;
+}
+async function toggleLetter(id){
+  openLetter = openLetter === id ? null : id;
+  const l = MAIL && MAIL.letters.find(l => l.id === id);
+  if (l && !l.read_by_owner){ l.read_by_owner = true; await post(`api/mail/${id}/read`, {}); }
+  renderMail();
+}
+async function sendLetter(){
+  const t = document.getElementById('mail-body').value.trim(); if (!t) return;
+  await post('api/mail/write', {body: t});
+  document.getElementById('mail-body').value = '';
+  renderMail().then(() => { const m = document.getElementById('mail-sent'); if (m) m.textContent = `Posted! ${S.name} will check his mailbox soon.`; });
+}
+async function addFriend(){
+  const name = document.getElementById('nf-name').value.trim(); if (!name) return;
+  await post('api/friends', {name, who: document.getElementById('nf-who').value, details: document.getElementById('nf-det').value});
+  renderMail();
+}
+async function saveFriend(id){
+  await post(`api/friends/${id}`, {name: document.getElementById('ef-name').value, who: document.getElementById('ef-who').value,
+                                   details: document.getElementById('ef-det').value});
+  editFriend = null; renderMail();
+}
+async function removeFriend(id){
+  if (!confirmRemoveFriend(id)) return;
+  await fetch(`api/friends/${id}`, {method: 'DELETE'}); renderMail();
+}
+function confirmRemoveFriend(id){                // two clicks instead of a browser dialog
+  const k = 'rm-' + id; if (window[k]) { window[k] = false; return true; }
+  window[k] = true; setTimeout(() => window[k] = false, 4000);
+  const b = [...document.querySelectorAll('.friend .btns button')].find(x => x.getAttribute('onclick') === `removeFriend('${id}')`);
+  if (b) b.textContent = 'click again to remove';
+  return false;
+}
+
+// ---------- the timeline: a photo for Pip's post, taken from the game window ----------
+const SNAPPED = new Set();
+function maybeSnap(){
+  const w = S.timeline && S.timeline.want_photo;
+  if (!w || SNAPPED.has(w.id) || walker.room !== view || walker.moving || document.visibilityState !== 'visible') return;
+  SNAPPED.add(w.id);
+  const W = 720, H = 450, x = Math.max(0, Math.min(cv.width - W, walker.x - W / 2)), y = Math.max(0, Math.min(cv.height - H, walker.y - H * .62));
+  const off = document.createElement('canvas'); off.width = W; off.height = H;
+  const o = off.getContext('2d'); o.imageSmoothingEnabled = false; o.drawImage(cv, x, y, W, H, 0, 0, W, H);
+  post(`api/timeline/photo/${w.id}`, {data: off.toDataURL('image/jpeg', .86)}).catch(() => {});
+}
+function openTimeline(){
+  if (desk() && desk().open_timeline) desk().open_timeline().then(ok => { if (!ok) window.open('timeline', '_blank'); });
+  else window.open('timeline', '_blank');
+}
+
+// ---------- the title menu after the splash: Continue, New game, Load game (no Pip is ever deleted) ----------
+function snapshotJPEG(){
+  try { const off = document.createElement('canvas'); off.width = 480; off.height = Math.round(480 * cv.height / cv.width);
+        const o = off.getContext('2d'); o.imageSmoothingEnabled = false; o.drawImage(cv, 0, 0, off.width, off.height);
+        return off.toDataURL('image/jpeg', .82); } catch(e){ return null; }
+}
+const dayStr = ts => ts ? new Date(ts * 1000).toLocaleDateString([], {day: 'numeric', month: 'short', year: 'numeric'}) : '';
+async function showTitle(view = 'main'){
+  const ov = document.getElementById('title-screen'); ov.classList.add('on');
+  const box = document.getElementById('title-box'), name = esc(S ? S.name : 'Pip');
+  if (view === 'main'){
+    const d = await getJSON('api/saves'), cur = d.current;
+    box.innerHTML = `<div class="tt">Pip's Cottage</div><div class="tc">by razzerspark · built with Claude</div>
+      <div class="tmenu">
+        <button class="primary" onclick="hideTitle()">Continue<small>${esc(cur.name)} · day ${cur.days} · ${cur.memories} memories</small></button>
+        <button onclick="showTitle('new')">New game<small>start a fresh Pip (this one is saved)</small></button>
+        <button onclick="showTitle('load')" ${d.saves.length ? '' : 'disabled'}>Load game<small>${d.saves.length ? `${d.saves.length} saved Pip${d.saves.length > 1 ? 's' : ''}` : 'no other Pips yet'}</small></button>
+      </div>`;
+  } else if (view === 'new'){
+    box.innerHTML = `<div class="tt small">A new Pip</div>
+      <p>A brand-new Pip wakes up in the cottage with no memories, no letters and no posts: a whole new story.</p>
+      <p class="safe">Your current ${name} isn't deleted. He's saved, and you can go back to him any time from <b>Load game</b>.</p>
+      <input id="newname" maxlength="24" placeholder="name your new Pip (optional)" value="">
+      <div class="trow"><button class="primary" id="newgo">Start a new story</button><button onclick="showTitle()">Back</button></div>`;
+    document.getElementById('newgo').onclick = async () => {
+      document.getElementById('newgo').disabled = true;
+      await post('api/saves/new', {snapshot: snapshotJPEG(), name: document.getElementById('newname').value});
+      lastChatLen = -1; walker.room = null; hideTitle();
+    };
+  } else {
+    const d = await getJSON('api/saves');
+    box.innerHTML = `<div class="tt small">Load game</div><p>Every Pip you've had, exactly as you left him. Your current ${name} is saved when you switch.</p>
+      <div class="saves">${d.saves.map(s => `<div class="save">
+        ${s.snapshot ? `<img src="api/saves/${s.id}/snapshot?t=${s.saved_at}" alt="">` : '<div class="noimg">🦉</div>'}
+        <div class="si"><b>${esc(s.name)}</b><small>started ${dayStr(s.started)} · day ${s.days} · ${s.memories} memories, ${s.letters} letters, ${s.posts} posts</small>
+          <small>last played ${dayStr(s.saved_at)} · ${esc(s.season || '')}</small></div>
+        <button class="primary" onclick="loadSave('${s.id}', this)">Play</button></div>`).join('')}</div>
+      <div class="trow"><button onclick="showTitle()">Back</button></div>`;
+  }
+}
+async function loadSave(id, b){ b.disabled = true; await post(`api/saves/load/${id}`, {snapshot: snapshotJPEG()}); lastChatLen = -1; walker.room = null; hideTitle(); }
+function hideTitle(){ document.getElementById('title-screen').classList.remove('on'); }
+document.getElementById('menu-saves')?.addEventListener('click', () => { closeMenu(); showTitle(); });
+
 poll(); requestAnimationFrame(frame);
 </script>
 </body>

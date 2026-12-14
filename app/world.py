@@ -3,11 +3,11 @@
 All game rules live here. The LLM never mutates state directly; it only picks
 from options this module offers, and this module applies the results.
 """
-import json
 import random
 import time
 import uuid
 
+from . import library
 from .config import CFG, now_local
 
 W, H = 12, 8          # room size in tiles
@@ -15,6 +15,22 @@ FLOOR_TOP = 2         # rows 0-1 are wall
 NEEDS = ("energy", "hunger", "fun", "social")
 DECAY = {"energy": 0.30, "hunger": 0.45, "fun": 0.70, "social": 0.25}  # points per real minute
 GRANTABLE = ("food", "book", "toy", "plant", "lamp", "decoration")
+# floor tiles covered by furniture painted into the cottage art (side table, book pile, food bowl)
+BLOCKED = {(9, 4), (10, 4), (11, 4), (1, 5), (2, 5)}
+ROOMS = ("living", "kitchen", "garden")
+ROOM_NAMES = {"living": "living room", "kitchen": "kitchen", "garden": "garden"}
+LIVING_ACTIONS = {"read", "gaze", "water", "draw", "watch", "listen", "sleep", "play", "admire"}
+DISHES = ["a little vegetable soup", "pancakes", "toast with honey from the bees", "a berry crumble",
+          "a tiny omelette", "porridge with sunflower seeds", "roast carrots from the garden"]
+GOING = {"cook": "heading to the stove", "coffee": "going to make a coffee", "fridge": "off to the fridge",
+         "wash": "going to wash up", "dine": "going to the table", "campfire": "heading out to the campfire",
+         "pond": "going to the pond", "tend": "going to the vegetable beds", "flowers": "off to smell the flowers",
+         "bees": "going to visit the bees", "greenhouse": "going to the greenhouse", "stargaze": "going out to see the stars",
+         "eat": "going for a snack", "read": "going to read", "gaze": "going to the window",
+         "water": "going to water the plant", "draw": "going to draw", "play": "going to play",
+         "admire": "going to look at something", "sleep": "getting ready for bed", "wander": "pottering about",
+         "watch": "going to watch TV", "visit": "on the way",
+         "rake": "going to rake the leaves", "mail": "going to check the mailbox", "plant": "going to plant some seeds", "cocoa": "going to make a hot cocoa", "listen": "going to put a record on", "think": "thinking", "chat": "chatting with you"}
 
 ACTIONS = {
     "eat":    dict(kinds=("food_bowl",), dur=25, fx={"hunger": 45}, label="eating"),
@@ -23,10 +39,33 @@ ACTIONS = {
     "water":  dict(kinds=("plant",), dur=20, fx={"fun": 5}, label="watering"),
     "draw":   dict(kinds=("desk",), dur=240, fx={"fun": 25, "energy": -3}, label="drawing"),
     "play":   dict(kinds=("toy",), dur=120, fx={"fun": 35, "energy": -6}, label="playing with"),
+    "watch":  dict(kinds=("tv",), dur=900, fx={"fun": 20, "energy": 2, "social": 3}, label="watching TV"),
+    # kitchen
+    "cook":   dict(kinds=(), room="kitchen", dur=240, fx={"fun": 12, "hunger": 8}, label="cooking on the stove"),
+    "coffee": dict(kinds=(), room="kitchen", dur=90, fx={"energy": 18}, label="making a coffee"),
+    "fridge": dict(kinds=(), room="kitchen", dur=40, fx={"hunger": 8, "fun": 2}, label="raiding the fridge"),
+    "wash":   dict(kinds=(), room="kitchen", dur=120, fx={"fun": 2}, label="washing up"),
+    "dine":   dict(kinds=(), room="kitchen", dur=180, fx={"hunger": 30, "social": 2}, label="having a proper meal at the table"),
+    # garden
+    "campfire":   dict(kinds=(), room="garden", dur=900, fx={"fun": 18, "social": 6, "energy": 4}, label="sitting by the campfire"),
+    "pond":       dict(kinds=(), room="garden", dur=300, fx={"fun": 14}, label="watching the koi from the dock"),
+    "tend":       dict(kinds=(), room="garden", dur=300, fx={"fun": 14, "energy": -4}, label="tending the vegetable beds"),
+    "flowers":    dict(kinds=(), room="garden", dur=60, fx={"fun": 8}, label="sniffing the flowers"),
+    "bees":       dict(kinds=(), room="garden", dur=120, fx={"fun": 9}, label="watching the bees"),
+    "greenhouse": dict(kinds=(), room="garden", dur=300, fx={"fun": 12}, label="pottering in the greenhouse"),
+    "stargaze":   dict(kinds=(), room="garden", dur=600, fx={"fun": 16, "energy": -2}, label="stargazing"),
+    "mail":   dict(kinds=(), room="garden", dur=70, fx={"fun": 10, "social": 10}, label="reading his post"),
+    # seasonal
+    "rake":   dict(kinds=(), room="garden", dur=240, fx={"fun": 10, "energy": -4}, label="raking up the leaves"),
+    "plant":  dict(kinds=(), room="garden", dur=240, fx={"fun": 12, "energy": -3}, label="planting seeds"),
+    "cocoa":  dict(kinds=(), room="kitchen", dur=150, fx={"energy": 8, "fun": 8}, label="making a hot cocoa"),
+    "listen": dict(kinds=("radio",), dur=300, fx={"fun": 12}, label="listening to music"),
     "admire": dict(kinds=("decoration", "lamp"), dur=30, fx={"fun": 6}, label="admiring"),
     "sleep":  dict(kinds=("bed",), dur=None, fx={}, label="sleeping"),
     "wander": dict(kinds=(), dur=0, fx={"fun": 2}, label="wandering about"),
+    "visit":  dict(kinds=(), dur=180, fx={"fun": 4}, label="pottering about"),   # "go to the garden" etc.
     "think":  dict(kinds=(), dur=40, fx={}, label="thinking"),
+    "chat":   dict(kinds=(), dur=120, fx={}, label="chatting with you"),
 }
 
 DRAWING_IDEAS = ["a moon with a hat", "the fern, but enormous", "a map of somewhere that doesn't exist",
@@ -34,6 +73,16 @@ DRAWING_IDEAS = ["a moon with a hat", "the fern, but enormous", "a map of somewh
                  "a house for a snail", "a self-portrait (flattering)"]
 IDLE_THOUGHTS = ["hm.", "what's out there, I wonder", "the floor is nice today", "I could do something...",
                  "la la la", "I should tidy. I won't.", "is it nearly snack time?"]
+
+
+SEASONS = ("spring", "summer", "autumn", "winter")
+_NORTH = {12: "winter", 1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "spring",
+          6: "summer", 7: "summer", 8: "summer", 9: "autumn", 10: "autumn", 11: "autumn"}
+_FLIP = {"winter": "summer", "summer": "winter", "spring": "autumn", "autumn": "spring"}
+SEASON_FEEL = {"spring": "Spring: blossom on the tree, seedlings coming up, fresh mornings.",
+               "summer": "Summer: long warm days, the vegetables are growing fast.",
+               "autumn": "Autumn: the tree has turned orange, leaves everywhere, cosy evenings.",
+               "winter": "Winter: snow on the garden, the pond is frozen, perfect for cocoa and books."}
 
 
 def _obj(kind, name, x, y, **meta):
@@ -54,10 +103,10 @@ def default_state():
             _obj("bed", "Bed", 1, 2),
             _obj("window", "Window", 5, 1),
             _obj("plant", "Little fern", 7, 2, water=60.0, growth=10.0),
-            _obj("bookshelf", "Bookshelf", 9, 2, books=[
-                {"title": "The Lighthouse Keeper's Cat", "reads": 0},
-                {"title": "A Short History of Clouds", "reads": 0},
-                {"title": "Soup: A Love Story", "reads": 0}]),
+            _obj("bookshelf", "Bookshelf", 9, 2,
+                 books=[{"title": t, "reads": 0} for t in (library.pick("books", n=8) or ["A Short History of Clouds"])]),
+            _obj("tv", "TV", 4, 2, watched=[]),
+            _obj("radio", "Record player", 11, 2, played=[]),
             _obj("desk", "Desk", 10, 5, drawings=[]),
             _obj("food_bowl", "Food bowl", 2, 6, food=6),
         ],
@@ -70,6 +119,8 @@ def default_state():
 def stand_tile(o):
     if o["kind"] == "bed":
         return o["x"], o["y"]
+    if o["kind"] == "tv":  # sit back on the rug to watch
+        return o["x"], min(H - 1, o["y"] + 2)
     return o["x"], min(H - 1, max(FLOOR_TOP, o["y"] + 1))
 
 
@@ -78,30 +129,54 @@ def clamp(v):
 
 
 class World:
-    def __init__(self, path):
+    def __init__(self, path, store):
         self.path = path
+        self.store = store  # safe writes + backups (memory.Store)
+        self._last_backup = 0
         self.s = None
         self.signals = []  # things the main loop should hand to the brain
         self.weather = None  # live weather, filled in by main.fetch_weather
+        self.south = False   # southern hemisphere (from the weather's rough location), flips the seasons
+        self.season_override = None  # Settings → Display → Season
+        self.mail_waiting = False    # set by main: there's unread post in the mailbox
 
     # ---------- persistence ----------
     def load(self):
-        if self.path.exists():
-            self.s = json.loads(self.path.read_text(encoding="utf-8"))
+        self.s = self.store.read_json(self.path, None)  # restores from backup if the file is damaged
+        if self.s:
             away = time.time() - self.s["meta"]["last_tick"]
             self.c["action"] = None
             if away > 120:
                 self._decay(min(away, 3 * 3600))
                 self.remember(f"everything went dark for a while ({int(away // 60)} minutes). strange.")
+            if self.path.name in self.store.restored:
+                self.remember("had a horrible muddled feeling, but my memories came back from the backup. phew.")
         else:
             self.s = default_state()
             self.remember("I woke up in a little cottage. it seems to be mine.")
         self.s["meta"]["last_tick"] = time.time()
+        self.s["meta"].setdefault("last_seen", 0)
+        self.c.setdefault("room", "living")
+        self._add_media()
 
-    def save(self):
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.s, indent=1), encoding="utf-8")
-        tmp.replace(self.path)
+    def _add_media(self):
+        """Older cottages get the TV and record player too."""
+        for kind, name, x, y, meta, note in (("tv", "TV", 4, 2, {"watched": []}, "a TV appeared in the cottage!"),
+                                              ("radio", "Record player", 11, 2, {"played": []}, "there's a record player now. music!")):
+            if not self.objs(kind):
+                used = {(o["x"], o["y"]) for o in self.s["objects"]} | {stand_tile(o) for o in self.s["objects"]}
+                if (x, y) in used:
+                    x, y = self.free_tile()
+                self.s["objects"].append(_obj(kind, name, x, y, **meta))
+                self.remember(note)
+
+    def save(self, force_backup=False):
+        """Saved every 20 s; backed up at most every 10 minutes (or whenever asked)."""
+        now = time.time()
+        backup = force_backup or now - self._last_backup > 600
+        self.store.write_json(self.path, self.s, backup=backup)
+        if backup:
+            self._last_backup = now
 
     # ---------- helpers ----------
     @property
@@ -179,7 +254,7 @@ class World:
         elif act["phase"] == "do":
             if act["type"] == "sleep":
                 n = self.c["needs"]["energy"]
-                if not self.is_night() and n >= 90:
+                if not self.is_night() and n >= 90 and t >= act.get("min_until", 0):
                     self._finish(act)
             elif t >= act["ends_at"]:
                 self._finish(act)
@@ -188,26 +263,81 @@ class World:
             self._check_wants()
 
     def _step(self, act):
-        tx, ty = act["tx"], act["ty"]
-        x, y = self.c["x"], self.c["y"]
-        if (x, y) == (tx, ty):
-            act["phase"] = "do"
-            dur = ACTIONS[act["type"]]["dur"]
-            act["ends_at"] = time.time() + (dur or 0) / CFG.TIME_SCALE
-            if act["type"] == "sleep":
-                self._maybe_diary()
+        if time.time() < act.get("arrive_at", 0):
             return
-        if x != tx:
-            self.c["x"] += 1 if tx > x else -1
-        else:
-            self.c["y"] += 1 if ty > y else -1
+        act["phase"] = "do"
+        dur = ACTIONS[act["type"]]["dur"]
+        act["ends_at"] = time.time() + (dur or 0) / CFG.TIME_SCALE
+        if act["type"] == "sleep":
+            self._maybe_diary()
+
+    def season(self):
+        """(season, day within it): from the real calendar, unless picked in Settings."""
+        d = now_local()
+        if self.season_override in SEASONS:   # picked in Settings: show a typical day of that season
+            return self.season_override, {"spring": 45, "summer": 50, "autumn": 20, "winter": 45}[self.season_override]
+        name = _NORTH[d.month]
+        if self.south:
+            name = _FLIP[name]
+        first = {"winter": 12, "spring": 3, "summer": 6, "autumn": 9}[_NORTH[d.month]]
+        months_in = (d.month - first) % 12
+        return name, months_in * 30 + d.day
+
+    def veg_stage(self):
+        """0 none (winter), 1 soil, 2 sprouts, 3 growing, 4 ripe. Harvesting resets it."""
+        name, day = self.season()
+        stage = {"spring": 1 if day < 25 else 2 if day < 55 else 3,
+                 "summer": 3 if day < 35 else 4, "autumn": 4 if day < 45 else 1, "winter": 0}[name]
+        if stage == 4 and self.s["meta"].get("harvested") == self._season_key():
+            stage = 3 if name == "summer" else 1
+        return stage
+
+    def _season_key(self):
+        return f"{now_local().year}-{self.season()[0]}"
+
+    def wet(self):
+        return bool(self.weather and self.weather.get("code", 0) >= 51)
+
+    def available(self, a):
+        h = now_local().hour
+        room = ACTIONS[a].get("room")
+        if room == "garden" and self.wet() and a != "mail":
+            return False  # stays in when it's raining, snowing or stormy (but nips out for the post)
+        if a == "mail":
+            return self.mail_waiting
+        season = self.season()[0]
+        if a in ("bees", "flowers", "tend") and season == "winter":
+            return False  # bees asleep, flowers gone, beds under snow
+        if a == "rake":
+            return season == "autumn" and 8 <= h < 18
+        if a == "plant":
+            return season == "spring" and 8 <= h < 18
+        if a == "cocoa":
+            return season == "winter" or (season == "autumn" and h >= 16)
+        if a == "campfire":
+            return 17 <= h < 23
+        if a == "stargaze":
+            return (h >= 21 or h < 2) and not (self.weather and self.weather.get("code", 0) > 2)
+        if room == "garden":
+            return 7 <= h < 20
+        if a == "coffee":
+            return 6 <= h < 17
+        if a == "cook":
+            return 7 <= h < 21 and self.food() < 10
+        if a == "dine":
+            return self.food() > 0
+        return True
 
     def options(self):
         """Actions available right now, as ids the brain can pick from."""
         out = []
         for name, a in ACTIONS.items():
+            if name in ("chat", "visit"):
+                continue
             if not a["kinds"]:
-                out.append({"id": name, "desc": a["label"]})
+                if self.available(name):
+                    room = a.get("room")
+                    out.append({"id": name, "desc": a["label"] + (f" (in the {ROOM_NAMES[room]})" if room else "")})
                 continue
             for o in self.objs(*a["kinds"]):
                 if name == "eat" and o["meta"].get("food", 0) <= 0:
@@ -227,7 +357,7 @@ class World:
         if (n["energy"] < 15 or (self.is_night() and n["energy"] < 85)) and self.objs("bed"):
             return self.start(f"sleep:{self.objs('bed')[0]['id']}", "*yawns* bedtime.")
         t = time.time()
-        if allow_llm and CFG.LLM_ENABLED and t - self.s["meta"]["last_llm_decide"] > CFG.LLM_DECIDE_EVERY:
+        if allow_llm and getattr(self, "brain_on", CFG.LLM_ENABLED) and t - self.s["meta"]["last_llm_decide"] > CFG.LLM_DECIDE_EVERY:
             self.s["meta"]["last_llm_decide"] = t
             self.c["action"] = {"type": "think", "phase": "ponder", "since": t}
             self.signals.append(("decide", None))
@@ -243,13 +373,38 @@ class World:
             s = {
                 "eat": (100 - n["hunger"]) * 1.2,
                 "sleep": (100 - n["energy"]) * 1.0 + (40 if self.is_night() else -20),
-                "read": (100 - n["fun"]) * (0.8 if opt["desc"].startswith("read a book") else 0.35),
+                "read": 20 + (100 - n["fun"]) * (0.6 if opt["desc"].startswith("read a book") else 0.25),
                 "draw": (100 - n["fun"]) * 0.7,
                 "play": (100 - n["fun"]) * 0.9,
                 "gaze": 20 + (100 - n["social"]) * 0.3 + (25 if self.weather and self.weather["code"] >= 51 else 0),
                 "water": (70 - o["meta"].get("water", 50)) * 1.5 if o else 0,
                 "admire": 15, "wander": 20, "think": 10,
+                "watch": 18 + (100 - n["fun"]) * 0.35 + (15 if 18 <= now_local().hour < 23 else 0),
+                "listen": 20 + (100 - n["fun"]) * 0.4,
+                "cook": 18 + (100 - n["hunger"]) * 0.4 + (10 - self.food()) * 2,
+                "coffee": 10 + (100 - n["energy"]) * 0.5 if now_local().hour < 12 else 5,
+                "fridge": (100 - n["hunger"]) * 0.5,
+                "wash": 12 if self.c.get("last_action") in ("eat", "dine", "cook") else 2,
+                "dine": (100 - n["hunger"]) * 1.0,
+                "campfire": 35 + (100 - n["fun"]) * 0.4,
+                "pond": 22 + (100 - n["fun"]) * 0.4,
+                "tend": 22 + (100 - n["fun"]) * 0.3,
+                "flowers": 18, "bees": 16, "greenhouse": 18 + (100 - n["fun"]) * 0.2,
+                "stargaze": 30 + (100 - n["fun"]) * 0.3,
+                "rake": 34 + (100 - n["fun"]) * 0.3, "plant": 32 + (100 - n["fun"]) * 0.3,
+                "cocoa": 26 + (100 - n["energy"]) * 0.3,
+                "mail": 120,
             }.get(a, 0)
+            season = self.season()[0]
+            garden = ACTIONS.get(a, {}).get("room") == "garden"
+            if season == "winter" and garden and a not in ("stargaze", "campfire", "mail"):
+                s *= 0.45
+            elif season == "winter" and a in ("read", "watch"):
+                s += 10
+            elif season == "summer" and garden:
+                s += 10
+            elif season == "spring" and a in ("flowers", "plant", "bees"):
+                s += 8
             if a == self.c.get("last_action"):
                 s -= 25
             s += random.uniform(0, 25)
@@ -257,26 +412,67 @@ class World:
                 best, best_s = opt["id"], s
         return best
 
-    def start(self, opt_id, thought, idea=None):
+    def start(self, opt_id, thought, idea=None, asked=False, room=None):
         a, _, oid = opt_id.partition(":")
         if a not in ACTIONS:
             a, oid = "wander", ""
+        if a == "visit":
+            room, oid = (oid if oid in ROOMS else self.c.get("room", "living")), ""
         o = self.obj(oid) if oid else None
         if ACTIONS[a]["kinds"] and not o:
             a, o = "wander", None
+        here = self.c.get("room", "living")
+        if room in ROOMS and a in ("visit", "eat"):
+            pass  # asked for a particular room
+        elif a in LIVING_ACTIONS:
+            room = "living"
+        elif a == "eat":
+            room = here if here in ("living", "kitchen") else "kitchen"
+        elif a == "wander":
+            choices = [here] * 4 + [r for r in ROOMS if r != here and (r != "garden" or (self.available("flowers")))]
+            room = random.choice(choices)
+        else:
+            room = ACTIONS[a].get("room") or here
+        hops = 0 if room == here else (2 if {room, here} == {"kitchen", "garden"} else 1)
+        travel = 4 + hops * 7 + (random.uniform(0, 3) if a == "wander" else 0)
         if o:
             tx, ty = stand_tile(o)
-        elif a == "wander":
-            tx, ty = random.randint(0, W - 1), random.randint(FLOOR_TOP, H - 1)
         else:
             tx, ty = self.c["x"], self.c["y"]
+        title = None
+        if a == "watch" and o:
+            title = library.pick("tv", avoid=o["meta"].get("watched", [])[-50:])
+        elif a == "listen" and o:
+            title = library.pick("songs", avoid=o["meta"].get("played", [])[-50:])
         self.c["action"] = {"type": a, "obj": o["id"] if o else None, "phase": "walk", "tx": tx, "ty": ty,
-                             "idea": idea}
+                             "idea": idea, "title": title, "room": room, "from_room": here,
+                             "arrive_at": time.time() + travel / CFG.TIME_SCALE, "seed": random.random(),
+                             "asked": asked}
+        if asked and a == "sleep":  # a proper nap, even in the daytime
+            self.c["action"]["min_until"] = time.time() + (travel + 600) / CFG.TIME_SCALE
+        self.c["room"] = room
+        if not thought and title:
+            thought = random.choice([f'ooh, "{title}" is on!', f'time for "{title}"', f'one more episode of "{title}"...']) \
+                if a == "watch" else random.choice([f'♪ "{title}" ♪', f'I love "{title}"', f'putting on "{title}"'])
         self.say(thought or (random.choice(IDLE_THOUGHTS) if random.random() < 0.3 else None))
 
     def _finish(self, act):
         a, o = act["type"], self.obj(act.get("obj") or "")
         n = self.c["needs"]
+        if a == "tend" and self.veg_stage() == 4:
+            self.s["meta"]["harvested"] = self._season_key()
+            bowl = self.objs("food_bowl")
+            if bowl:
+                bowl[0]["meta"]["food"] = bowl[0]["meta"].get("food", 0) + 3
+            self.remember("harvested the vegetables! tomatoes, carrots and cabbages, all from my own garden.")
+        elif a == "rake":
+            self.remember("raked the leaves into a big pile. very tempted to jump in it.")
+        elif a == "plant":
+            self.remember("planted seeds in the vegetable beds. come on, little seeds.")
+        elif a == "cocoa":
+            self.remember("made a hot cocoa and held it with both wings. bliss.")
+        elif a == "mail":
+            self.signals.append(("read_mail", None))
         for k, v in ACTIONS[a]["fx"].items():
             n[k] = clamp(n[k] + v)
         if a == "eat" and o:
@@ -296,6 +492,12 @@ class World:
         elif a == "water" and o:
             o["meta"]["water"] = 100.0
             self.remember(f"watered {o['name']}")
+        elif a == "watch" and o and act.get("title"):
+            o["meta"]["watched"] = (o["meta"].get("watched", []) + [act["title"]])[-200:]
+            self.remember(f'watched an episode of "{act["title"]}" on TV')
+        elif a == "listen" and o and act.get("title"):
+            o["meta"]["played"] = (o["meta"].get("played", []) + [act["title"]])[-200:]
+            self.remember(f'listened to "{act["title"]}" on the record player')
         elif a in ("play", "admire") and o:
             self.remember(f"{ACTIONS[a]['label']} {o['name']}")
         elif a == "sleep":
@@ -303,6 +505,45 @@ class World:
             self.say("*stretches* morning.")
         elif a == "gaze":
             self.remember("looked out of the window for a while")
+        elif a == "chat":
+            pass
+        elif a == "cook":
+            dish = random.choice(DISHES)
+            for b in self.objs("food_bowl")[:1]:
+                b["meta"]["food"] = b["meta"].get("food", 0) + 1
+            self.remember(f"cooked {dish} on the stove (one portion saved for later)")
+        elif a == "coffee":
+            self.remember("made a coffee with the little machine")
+        elif a == "fridge":
+            self.remember("had a nibble from the fridge")
+        elif a == "wash":
+            self.remember("washed up the dishes")
+        elif a == "dine":
+            for b in self.objs("food_bowl")[:1]:
+                b["meta"]["food"] = max(0, b["meta"].get("food", 0) - 1)
+            self.remember("had a proper meal at the kitchen table")
+        elif a == "campfire":
+            self.remember(random.choice(["toasted marshmallows by the campfire", "watched the sparks drift up from the campfire",
+                                         "warmed my feathers by the campfire"]))
+        elif a == "pond":
+            self.remember(random.choice(["watched the koi swim under the lily pads", "listened to the little waterfall",
+                                         "counted the koi from the dock (I think there's one)"]))
+        elif a == "tend":
+            if random.random() < 0.35:
+                veg = random.choice(["a carrot", "two tomatoes", "a radish", "some beans"])
+                for b in self.objs("food_bowl")[:1]:
+                    b["meta"]["food"] = b["meta"].get("food", 0) + 1
+                self.remember(f"tended the vegetable beds and harvested {veg}")
+            else:
+                self.remember("pulled some weeds in the vegetable beds")
+        elif a == "flowers":
+            self.remember(random.choice(["sniffed the lavender under the window", "said hello to the flowers by the door"]))
+        elif a == "bees":
+            self.remember("watched the bees come and go from the hive")
+        elif a == "greenhouse":
+            self.remember("pottered about in the warm greenhouse")
+        elif a == "stargaze":
+            self.remember(f"lay in the garden and counted {random.randint(40, 300)} stars")
         self.c["last_action"] = a
         self.c["action"] = None
 
@@ -341,8 +582,8 @@ class World:
         for o in self.s["objects"]:
             used.add((o["x"], o["y"]))
             used.add(stand_tile(o))
-        cells = [(x, y) for x in range(W) for y in range(FLOOR_TOP, H - 1) if (x, y) not in used
-                 and (x, y + 1) not in used]
+        cells = [(x, y) for x in range(1, W - 1) for y in range(FLOOR_TOP + 1, H - 1) if (x, y) not in used
+                 and (x, y + 1) not in used and (x, y) not in BLOCKED and (x, y + 1) not in BLOCKED]
         return random.choice(cells) if cells else (random.randint(0, W - 1), H - 2)
 
     def grant(self, kind, item):
@@ -374,6 +615,54 @@ class World:
             self.remember(f"{CFG.OWNER_NAME} said no to {r['item']}." + (f' they said: "{note}"' if note else ""))
             self.say("oh. okay. hmph.")
         return r
+
+    def command(self, what, room=None):
+        """The owner asked him to do something: he does it now, whatever he was doing (even asleep).
+        what: an action name ("cook", "watch"...) or "visit:<room>". Returns a short reply, or None if unknown."""
+        a, _, target = what.partition(":")
+        if a == "visit":
+            if target not in ROOMS:
+                return None
+            act = self.c["action"]
+            if self.c.get("room") == target and act and act["type"] in ("visit", "wander", "chat"):
+                return "I'm already here!"
+            self.start(f"visit:{target}", f"off to the {ROOM_NAMES[target]}!", asked=True)
+            return f"okay, going to the {ROOM_NAMES[target]}!"
+        if a not in ACTIONS or a in ("wander", "think", "chat", "visit"):
+            return None
+        act = self.c["action"]
+        if act and act["type"] == a and (a != "eat" or not room or act.get("room") == room):
+            return "I'm already on it!"
+        extra = ""
+        if a in ("eat", "dine") and self.food() <= 0:
+            a, extra = "cook", "there's no food left, so I'll cook some! "
+        kinds = ACTIONS[a]["kinds"]
+        if kinds:
+            objs = self.objs(*kinds)
+            if a == "eat":
+                objs = [o for o in objs if o["meta"].get("food", 0) > 0] or objs
+            if not objs:
+                return None
+            opt = f"{a}:{objs[0]['id']}"
+        else:
+            opt = a
+        if ACTIONS[a].get("room") == "garden" and self.wet():
+            extra += "brr, it's wet out there, but okay! "
+        self.start(opt, None, asked=True, room=room)
+        if not self.c["thought"] or time.time() - self.c["thought_at"] > 2:
+            self.say(GOING.get(a, "on my way") + "!")
+        return (extra + random.choice(["okay!", "on my way!", "good idea!", "sure!"])).strip()
+
+    def start_chatting(self):
+        """Stop what I'm doing and pay attention (for a couple of minutes after each message)."""
+        act = self.c["action"]
+        if act and act["type"] == "sleep" and act["phase"] == "do":
+            return  # stays in bed, but still answers
+        if act and (act.get("asked") or act["type"] not in ("wander", "think", "chat", "visit")):
+            return  # carries on with what he's doing (or was asked to do) and talks at the same time
+        self.c["action"] = {"type": "chat", "obj": None, "phase": "do", "tx": self.c["x"], "ty": self.c["y"],
+                            "ends_at": time.time() + ACTIONS["chat"]["dur"] / CFG.TIME_SCALE, "idea": None,
+                            "room": self.c.get("room", "living"), "seed": (act or {}).get("seed")}
 
     def gift(self, kind, item):
         self.grant(kind, item)
@@ -414,7 +703,9 @@ class World:
         doing = ACTIONS[act["type"]]["label"] if act and act["phase"] == "do" else "nothing in particular"
         w = self.weather
         wx = f" Outside the window: {w['desc']}, {w['temp']}°C, wind {w['wind']} km/h." if w else ""
-        return (f"It is {d.strftime('%A %d %B, %H:%M')} ({'night' if self.is_night() else 'day'}).{wx}\n"
+        here = ROOM_NAMES[self.c.get("room", "living")]
+        return (f"It is {d.strftime('%A %d %B, %H:%M')} ({'night' if self.is_night() else 'day'}). {SEASON_FEEL[self.season()[0]]}{wx}\n"
+                f"You're in the {here}. Your home has a living room, a kitchen and a garden.\n"
                 f"Energy {words(n['energy'])}, fullness {words(n['hunger'])}, fun {words(n['fun'])}, "
                 f"company {words(n['social'])}. Mood: {self.mood()}. Currently: {doing}.\n"
                 f"In your cottage: {'; '.join(items)}.\n"
@@ -426,14 +717,25 @@ class World:
         label = ""
         if act:
             o = self.obj(act.get("obj") or "")
-            label = "pondering..." if act["phase"] == "ponder" else \
-                ("heading off to " if act["phase"] == "walk" else "") + ACTIONS[act["type"]]["label"] + \
-                (f" {o['name']}" if o and act["type"] in ("play", "admire", "water") else "")
+            if act["type"] in ("watch", "listen") and act["phase"] == "do" and act.get("title"):
+                verb = "watching" if act["type"] == "watch" else "listening to"
+                label = f'{verb} "{act["title"]}"'
+            elif act["phase"] == "ponder":
+                label = "pondering..."
+            elif act["type"] == "visit":
+                rn = ROOM_NAMES.get(act.get("room"), "house")
+                label = f"heading to the {rn}" if act["phase"] == "walk" else f"pottering about in the {rn}"
+            else:
+                label = GOING.get(act["type"], "on the move") if act["phase"] == "walk" else \
+                    ACTIONS[act["type"]]["label"] + (f" {o['name']}" if o and act["type"] in ("play", "admire", "water") else "")
         d = now_local()
         return {
             "name": self.c["name"], "owner": CFG.OWNER_NAME,
             "creature": {**{k: self.c[k] for k in ("x", "y", "needs", "thought", "thought_at")},
                          "action": act["type"] if act else None, "phase": act["phase"] if act else None,
+                         "obj": act.get("obj") if act else None,
+                         "room": self.c.get("room", "living"), "from_room": act.get("from_room") if act else None,
+                         "seed": act.get("seed") if act else None,
                          "label": label or "idle", "mood": self.mood()},
             "objects": self.s["objects"], "food": self.food(),
             "requests": list(reversed(self.s["requests"][-20:])),
@@ -442,4 +744,5 @@ class World:
             "time": {"hour": d.hour, "minute": d.minute, "text": d.strftime("%a %H:%M"), "night": self.is_night()},
             "room": {"w": W, "h": H, "floor_top": FLOOR_TOP},
             "weather": self.weather,
+            "season": self.season()[0], "veg": self.veg_stage(),
         }

@@ -1,4 +1,5 @@
 import asyncio
+import random
 import os
 import subprocess
 import time
@@ -12,12 +13,130 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .brain import Brain
+from .engine import Engine
+from . import updater, winsys
 from .config import CFG
+from . import intent, library, lookup as web, ollama_help
+from .mail import Mailbox, fallback_letter, PLACES
+from .timeline import Timeline, fallback_post
+from .saves import Saves
+from .memory import ChatLog, Notes, Store
 from .world import GRANTABLE, World
 
 CFG.DATA_DIR.mkdir(parents=True, exist_ok=True)
-world = World(CFG.DATA_DIR / "world.json")
+store = Store(CFG.DATA_DIR)
+world = World(CFG.DATA_DIR / "world.json", store)
+mailbox = Mailbox(CFG.DATA_DIR / "mail.json", store)
+pending_replies = []   # (due time, letter id): Pip writing back to you
+timeline = Timeline(CFG.DATA_DIR / "timeline.json", store, CFG.DATA_DIR / "timeline_photos")
+if CFG.DESKTOP and os.environ.get("PIP_EXPORT_DIR"):
+    timeline.export_dir = os.environ["PIP_EXPORT_DIR"]
+
+
+saves = Saves(CFG.DATA_DIR)
+
+
+def pip_id():
+    import uuid as _u
+    return world.s["meta"].setdefault("pip_id", _u.uuid4().hex[:12])
+
+
+def pip_meta():
+    days = max(1, int((time.time() - world.s.get("created", time.time())) // 86400) + 1)
+    return {"name": CFG.CREATURE_NAME, "started": world.s.get("created"), "days": days,
+            "memories": len(world.s["memories"]), "letters": len(mailbox.d["letters"]),
+            "posts": len(timeline.d["posts"]), "season": world.season()[0]}
+
+
+def reload_life():
+    """After a new game or a load: every part of Pip's life re-reads its files."""
+    world.s = None
+    world.load()
+    notes.items = store.read_json(notes.path, [])
+    fresh_mail = Mailbox(CFG.DATA_DIR / "mail.json", store)
+    mailbox.d = fresh_mail.d
+    export = timeline.export_dir
+    fresh_tl = Timeline(CFG.DATA_DIR / "timeline.json", store, CFG.DATA_DIR / "timeline_photos")
+    timeline.d = fresh_tl.d
+    timeline.photos.mkdir(parents=True, exist_ok=True)
+    timeline.export_dir = export
+    chatlog.dir.mkdir(parents=True, exist_ok=True)
+    pending_replies.clear()
+    world.save(force_backup=True)
+
+
+def timeline_event(what, detail=""):
+    timeline.event(what, detail)
+
+
+async def maybe_post(now, force=False, photo=None):
+    """Now and then Pip posts about his day, from what he really did since his last post."""
+    since = [m for m in world.s["memories"] if m["t"] > timeline.d["last_post"]]
+    events = timeline.d["events"]
+    if not since and not events and not force:
+        timeline.skip(now)
+        return
+    if random.random() < 0.3 and not events and not force:   # posting should feel natural, not mandatory
+        timeline.skip(now)
+        return
+    season = world.season()[0]
+    text = ""
+    if CFG.LLM_ENABLED and brain.connected:
+        did = "\n".join(f"- {m['text']}" for m in since[-8:])
+        ev = "\n".join(f"- {e['what']}: {e['detail']}" for e in events)
+        try:
+            text = (await brain._call(
+                f"Write a short post for your own little social media page about your day (max 220 characters). "
+                f"Only about things you really did:\n{did}\n{ev}\nIt's {season}. First person, cosy, a bit funny if it fits, "
+                f"at most one emoji, no hashtags, don't mention {CFG.OWNER_NAME} by name. Write only the post.",
+                json_mode=False, max_tokens=90)).strip().strip('"')
+        except Exception:
+            text = ""
+    text = text or fallback_post(since)
+    timeline.name = CFG.CREATURE_NAME
+    timeline.add(text, season, world.c.get("room", "living"), want_photo=random.random() < 0.5 if photo is None else photo)
+chatlog = ChatLog(store)
+notes = Notes(store)
+_summarizing = False
 brain: Brain = None  # created at startup
+PREFS_PATH = CFG.DATA_DIR / "prefs.json"
+PREF_DEFAULTS = {"creature_name": "", "owner_name": "", "chatterbox": False, "web_lookup": False, "describe_actions": False, "fullscreen": False, "window": "1180x760",
+                 "quality": "medium", "update_check": True, "start_with_windows": False, "tray": False,
+                 "sound": True, "volume": 60, "mute_background": True, "season": "auto"}
+update_state = {"check": None, "checked_at": 0, "installing": False, "progress": [0, 0], "error": "", "ready": ""}
+
+
+def load_prefs():
+    import json
+    try:
+        return {**PREF_DEFAULTS, **json.loads(PREFS_PATH.read_text(encoding="utf-8"))}
+    except Exception:
+        return dict(PREF_DEFAULTS)
+
+
+def save_prefs(p):
+    import json
+    PREFS_PATH.write_text(json.dumps(p, indent=1), encoding="utf-8")
+
+
+def apply_names(p):
+    """Names chosen in Settings win over env vars and settings.json."""
+    if p.get("creature_name"):
+        CFG.CREATURE_NAME = p["creature_name"]
+    if p.get("owner_name"):
+        CFG.OWNER_NAME = p["owner_name"]
+    if world.s:
+        world.c["name"] = CFG.CREATURE_NAME
+
+
+async def check_updates():
+    try:
+        update_state["check"] = await updater.check(VERSION)
+        update_state["error"] = ""
+    except Exception as e:
+        update_state["error"] = f"Couldn't reach GitHub to check: {type(e).__name__}"
+    update_state["checked_at"] = time.time()
+engine: Engine = None  # desktop app only: built-in brain and first-run setup
 STATIC = Path(__file__).parent / "static"
 
 
@@ -33,7 +152,120 @@ async def discord(text):
         print("discord webhook failed:", e)
 
 
+async def write_letter(c, kind, place=None):
+    """A letter from one of Pip's friends, in their own voice; ready-written ones when there's no brain."""
+    season = world.season()[0]
+    if not (CFG.LLM_ENABLED and brain.connected):
+        return fallback_letter(c, season)
+    hist = mailbox.history_with(c["id"])
+    past = "\n".join(f"- {'you wrote' if l['from'] == c['id'] else 'Pip wrote'}: {l['body'][:220]}" for l in hist) or "- (this is your first letter)"
+    pip_news = "; ".join(m["text"] for m in world.s["memories"][-6:])
+    known = (f"\nThe ONLY things you know about yourself (use these, never invent other personal facts): {c.get('details') or c['who']}"
+             if c.get("added_by_you") else "")
+    system = (f"You are {c['name']}, a character in a cosy, gentle story. {c['who']}"
+              f"{(' You live in ' + c['where'] + '.') if c.get('where') else ''} Your voice: {c.get('voice', 'friendly')}.{known}\n"
+              f"You're writing to Pip, a small round golden owl who lives in a cottage with a garden.")
+    what = {"postcard": f"a postcard from a {place.replace('_', ' ')} you're visiting (30-60 words)",
+            "card": f"a short seasonal greeting card for the start of {season} (25-50 words)"}.get(kind, "a letter (50-110 words)")
+    prompt = (f"Write {what} to Pip. It's {season} where Pip lives.\nYour recent letters together:\n{past}\n"
+              f"What Pip has been up to lately: {pip_news}\n"
+              f"Rules: plain text, warm and in character, no lists, carry on naturally from your past letters, "
+              f"never mention AI or the real world, sign off as yourself. Write only the letter.")
+    try:
+        body = (await brain._call(prompt, json_mode=False, max_tokens=260, system=system)).strip()
+        return body if len(body) > 30 else fallback_letter(c, season)
+    except Exception:
+        return fallback_letter(c, season)
+
+
+async def deliver_mail(sender=None, kind=None):
+    c = mailbox.who(sender) if sender else mailbox.pick_sender()
+    if not c:
+        return None
+    kind = kind or ("postcard" if c.get("postcards") else "letter")
+    place = random.choice(PLACES) if kind == "postcard" else None
+    body = await write_letter(c, kind, place)
+    letter = mailbox.add(c["id"], "pip", body, kind=kind, place=place)
+    world.remember(f"the mailbox flag went up: a {kind} from {c['name']}!")
+    return letter
+
+
+async def read_mail():
+    """Pip has walked out and opened his post: he reacts, remembers it, and writes back to you if it's from you."""
+    for l in mailbox.unread_for_pip()[:2]:
+        name = l["from_name"]
+        reaction = ""
+        if CFG.LLM_ENABLED and brain.connected:
+            try:
+                reaction = (await brain._call(
+                    f"You just read this {l['kind']} from {name}:\n{l['body'][:900]}\n\nHow does it make you feel? "
+                    f"One short sentence, in your own voice. No asterisks.", json_mode=False, max_tokens=60)).strip().strip('"')
+            except Exception:
+                reaction = ""
+        reaction = reaction or random.choice([f"a {l['kind']} from {name}! that made my whole day.",
+                                              f"oh, {name}. I'm going to read that one again later.",
+                                              f"post from {name}! I love getting post."])
+        l["read_by_pip"], l["reaction"] = True, reaction[:200]
+        world.remember(f"read a {l['kind']} from {name}. {reaction}")
+        world.say(reaction)
+        if l["from"] == "owner":
+            pending_replies.append((time.time() + random.uniform(60, 180), l["id"]))
+        timeline_event(f"got a {l['kind']} from {name}", reaction)
+    mailbox.save()
+
+
+async def reply_to_owner(lid):
+    l = next((x for x in mailbox.d["letters"] if x["id"] == lid), None)
+    if not l:
+        return
+    body = ""
+    if CFG.LLM_ENABLED and brain.connected:
+        try:
+            body = (await brain._call(
+                f"{CFG.OWNER_NAME} wrote you this letter:\n{l['body'][:1200]}\n\nWrite a short letter back (40-90 words): "
+                f"warm, answer what they said, tell them one small thing from your day. Plain text, sign off 'Pip'.",
+                json_mode=False, max_tokens=220)).strip()
+        except Exception:
+            body = ""
+    body = body or (f"Dear {CFG.OWNER_NAME},\n\nThank you for your letter! I read it twice, once in the garden and once "
+                    f"with a cocoa. Write again soon, won't you?\n\nPip")
+    mailbox.add("pip", "owner", body, sender_name=CFG.CREATURE_NAME)
+    world.remember(f"wrote a letter back to {CFG.OWNER_NAME}.")
+
+
+_posting = False
+
+
+async def post_round(now):
+    """The postman: a letter now and then in the daytime, a card when the season changes, and Pip's replies to you."""
+    global _posting
+    if _posting:
+        return
+    _posting = True
+    try:
+        for due, lid in list(pending_replies):
+            if now >= due:
+                pending_replies.remove((due, lid))
+                await reply_to_owner(lid)
+        key = f"{time.localtime().tm_year}-{world.season()[0]}"
+        if not mailbox.d.get("season_greeted"):
+            mailbox.d["season_greeted"] = key          # first run: no card for a season that's already going
+        if mailbox.d.get("season_greeted") != key:
+            mailbox.d["season_greeted"] = key
+            await deliver_mail("grandma", "card")
+        elif mailbox.due(now) and 8 <= time.localtime().tm_hour < 20:
+            mailbox.schedule_next(now)
+            await deliver_mail()
+    except Exception as e:
+        print("post round failed:", repr(e))
+    finally:
+        _posting = False
+
+
 async def handle_signal(kind, arg):
+    if kind == "read_mail":
+        await read_mail()
+        return
     if kind == "decide":
         act, thought, idea = await brain.decide(world.context(), world.options())
         if world.c["action"] and world.c["action"]["phase"] == "ponder":
@@ -43,7 +275,11 @@ async def handle_signal(kind, arg):
             else:
                 world.start(world._rule_pick(), None)
     elif kind == "request":
-        k, item, msg = await brain.request(world.context(), arg)
+        options = None
+        if arg == "book":  # ask for a real title from Pip's library, not one already on the shelf
+            have = [b["title"] for sh in world.objs("bookshelf") for b in sh["meta"].get("books", [])]
+            options = library.pick("books", avoid=have, n=3)
+        k, item, msg = await brain.request(world.context(), arg, options)
         r = world.add_request(k, item, msg)
         await discord(f"🐾 **{CFG.CREATURE_NAME}** has a request: *\"{r['message']}\"*\n"
                       f"Wants: **{r['item']}** ({r['kind']}). Approve or deny it in the cottage.")
@@ -80,9 +316,12 @@ async def _locate(c):
 async def fetch_weather():
     if CFG.WEATHER == "off":
         return
+    if engine and not engine.prefs.get("weather"):  # desktop: only after the person opts in
+        return
     try:
         async with httpx.AsyncClient(timeout=15) as c:
             lat, lon = await _locate(c)
+            world.south = float(lat) < 0
             url = (f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
                    "&current=temperature_2m,weather_code,is_day,wind_speed_10m")
             cur = (await c.get(url)).json()["current"]
@@ -102,7 +341,7 @@ def code_version():
     if stamp.exists():
         return stamp.read_text().strip()
     try:
-        return subprocess.run(["git", "-C", str(Path(__file__).parent.parent), "log", "-1", "--format=%h %s"],
+        return subprocess.run(["git", "-C", str(Path(__file__).parent.parent), "log", "-1", "--format=%h"],
                               capture_output=True, text=True, timeout=5).stdout.strip() or "local"
     except Exception:
         return "local"
@@ -144,10 +383,13 @@ async def update_loop():
 async def life_loop():
     last_save = time.time()
     last_weather = 0
+    last_mail_check = 0
+    last_post_check = 0
     last = time.time()
     while True:
         await asyncio.sleep(1)
         now = time.time()
+        world.brain_on = CFG.LLM_ENABLED and brain.connected
         try:
             world.tick(now - last)
         except Exception as e:
@@ -159,6 +401,16 @@ async def life_loop():
             asyncio.create_task(fetch_weather())
         while world.signals:
             asyncio.create_task(handle_signal(*world.signals.pop(0)))
+        world.mail_waiting = bool(mailbox.unread_for_pip())
+        if now - last_post_check > 60:
+            last_post_check = now
+            if timeline.due(now):
+                asyncio.create_task(maybe_post(now))
+        if now - last_mail_check > 30:
+            last_mail_check = now
+            asyncio.create_task(post_round(now))
+        if world.s["meta"].get("unsummarized", 0) >= 4:
+            asyncio.create_task(maybe_remember())
         if now - last_save > 20:
             world.save()
             last_save = now
@@ -166,14 +418,26 @@ async def life_loop():
 
 @asynccontextmanager
 async def lifespan(app):
-    global brain
+    global brain, engine
     brain = Brain()
     world.load()
+    _s = load_prefs().get("season", "auto")
+    world.season_override = None if _s == "auto" else _s
+    apply_names(load_prefs())
+    if CFG.DESKTOP:
+        brain.connected = False
+        engine = Engine(CFG.DATA_DIR)
+        asyncio.create_task(engine.boot(brain))
+        updater.cleanup_old()
+        if load_prefs()["update_check"]:
+            asyncio.create_task(check_updates())
     task = asyncio.create_task(life_loop())
-    updater = asyncio.create_task(update_loop())
+    git_updates = asyncio.create_task(update_loop())
     yield
     task.cancel()
-    updater.cancel()
+    git_updates.cancel()
+    if engine:
+        engine.stop()
     world.save()
 
 
@@ -183,6 +447,33 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 class ChatIn(BaseModel):
     text: str
+    view: str | None = None   # the room you're looking at, for "come here"
+
+
+class CommandIn(BaseModel):
+    action: str               # "cook", "watch"... or "visit:garden"
+    room: str | None = None
+
+
+def doing_text(what):
+    from .world import ACTIONS, ROOM_NAMES
+    a, _, room = what.partition(":")
+    if a == "visit":
+        return f"go to the {ROOM_NAMES.get(room, room)}"
+    return ACTIONS[a]["label"] if a in ACTIONS else a
+
+
+@app.post("/api/command")
+async def command(body: CommandIn):
+    """Clicking something in a room, or "Call Pip here": he goes and does it, whatever he was up to."""
+    said = world.command(body.action[:30], body.room if body.room in ("living", "kitchen") else None)
+    if said is None:
+        raise HTTPException(400, "he doesn't know how to do that")
+    world.say(said)
+    meta = world.s["meta"]
+    meta["last_seen"] = time.time()
+    world.save()
+    return {"said": said}
 
 
 class DecisionIn(BaseModel):
@@ -203,10 +494,39 @@ async def index():
 @app.get("/api/state")
 async def state():
     s = world.public()
-    s["brain"] = {"enabled": CFG.LLM_ENABLED, "status": brain.status, "error": brain.last_error,
-                  "model": brain.model_name}
+    s["brain"] = {"enabled": CFG.LLM_ENABLED and brain.connected, "status": brain.status,
+                  "error": brain.last_error, "model": brain.model_name, "source": brain.source,
+                  "friendly": friendly(brain.last_error) if brain.status == "error" else ""}
+    s["setup"] = engine.public() if engine else None
+    s["mail"] = {"unread_pip": len(mailbox.unread_for_pip()), "unread_owner": len(mailbox.unread_for_owner())}
+    s["timeline"] = {"want_photo": timeline.wanting_photo(), "posts": len(timeline.d["posts"])}
+    s["about"] = {"data_dir": str(CFG.DATA_DIR), "desktop": CFG.DESKTOP,
+                  "weather": (engine.prefs.get("weather", False) if engine else CFG.WEATHER != "off")}
     s["version"] = VERSION
     return s
+
+
+def mood_line(chatty=True):
+    c = world.c
+    w = world.weather
+    act = world.public()["creature"]["label"]
+    if not chatty:  # no hints about his own activities, so he talks about what you said
+        return f"It's {world.season()[0]}, {time.strftime('%A %H:%M')}" + (" at night." if world.is_night() else ".")
+    media = [m["text"] for m in world.s["memories"] if m["text"].startswith(("watched ", "listened to ", "read \""))][-4:]
+    lately = (" Lately you " + "; ".join(media) + ".") if media else ""
+    from .world import SEASON_FEEL
+    return (f"you're feeling {world.mood()} and were {act}.{lately} {SEASON_FEEL[world.season()[0]]} It's {time.strftime('%A %H:%M')}"
+            f"{' at night' if world.is_night() else ''}." + (f" Outside it's {w['desc']}, {w['temp']}°C." if w else ""))
+
+
+def memory_for(text, history, now):
+    about, rel = notes.relevant(text)
+    summaries = [n for n in notes.items if n["kind"] == "summary"][-3:]
+    rel = [n for n in rel if n["kind"] != "summary"][:5]
+    # only recall older messages: not the one just sent, nor the ones already in the conversation window
+    since = min(history[-16]["t"] if len(history) >= 16 else (history[0]["t"] if history else now), now)
+    recalled = chatlog.search(text, exclude_after=since)
+    return brain._memory_block(about, rel, recalled, summaries)
 
 
 @app.post("/api/chat")
@@ -216,20 +536,162 @@ async def chat(body: ChatIn):
         raise HTTPException(400, "empty")
     act = world.c["action"]
     asleep = bool(act and act["type"] == "sleep" and act["phase"] == "do")
+    world.start_chatting()
+    # "go to the garden", "watch some TV": he does it straight away, without waiting on the brain
+    asked = intent.parse(text, CFG.CREATURE_NAME, body.view if body.view in ("living", "kitchen", "garden") else None)
+    asked_reply = world.command(asked) if asked else None
+    doing = doing_text(asked) if asked_reply else None
     history = list(world.s["chat"])
-    world.s["chat"].append({"t": time.time(), "who": "owner", "text": text})
-    reply, req = await brain.chat(world.context(), history, text, asleep)
-    world.s["chat"].append({"t": time.time(), "who": "creature", "text": reply})
+    now = time.time()
+    world.s["chat"].append({"t": now, "who": "owner", "text": text})
+    chatlog.append("owner", text)
+    prefs = load_prefs()
+    t_reply = time.time()
+    reply, want = await brain.chat(mood_line(prefs["chatterbox"]), memory_for(text, history, now), history, text, asleep,
+                                   chatty=prefs["chatterbox"], can_lookup=prefs["web_lookup"],
+                                   actions=prefs["describe_actions"], doing=doing)
+    # a near-copy of something he just said? ask once more for something fresh
+    recent = [m["text"] for m in history if m["who"] == "creature"][-4:]
+    def same(a, b):
+        wa, wb = set(a.lower().split()), set(b.lower().split())
+        return wa and wb and len(wa & wb) / len(wa | wb) > 0.6
+    if any(same(reply, r) for r in recent):
+        reply, want = await brain.chat(mood_line(prefs["chatterbox"]), memory_for(text, history, now), history,
+                                       text + " (say something new, don't repeat yourself)", asleep,
+                                       chatty=prefs["chatterbox"], can_lookup=prefs["web_lookup"],
+                                       actions=prefs["describe_actions"], doing=doing)
+    if brain.connected and brain.status == "ok":
+        last_reply.update(secs=round(time.time() - t_reply, 1), t=time.time())
+    do = None if asked_reply else getattr(brain, "last_do", None)
+    if asked_reply and not brain.connected:
+        reply = asked_reply
+    msg = {"t": time.time(), "who": "creature", "text": reply}
+    if getattr(brain, "last_lookup", None):
+        msg["lookup"] = {"id": f"{time.time():.0f}", "query": brain.last_lookup, "status": "asking"}
+    world.s["chat"].append(msg)
     world.s["chat"] = world.s["chat"][-200:]
+    chatlog.append("creature", reply)
+    meta = world.s["meta"]
+    meta["unsummarized"] = meta.get("unsummarized", 0) + 2
+    meta["last_chat_t"] = time.time()
+    meta["last_seen"] = time.time()
     n = world.c["needs"]
     n["social"] = min(100.0, n["social"] + 12)
     if asleep:
         n["energy"] = max(0.0, n["energy"] - 3)
     world.say(reply)
-    world.remember(f'{CFG.OWNER_NAME} said "{text[:80]}" and I said "{reply[:80]}"')
-    if req and len(world.pending()) < 4:
-        world.add_request(req.get("kind", "decoration"), req.get("item"), reply)
+    if do:  # the brain agreed to do something we didn't spot: he really does it
+        world.command(f"visit:{do[3:]}" if do.startswith("go_") else do)
+    if want and len(world.pending()) < 4:
+        r = world.add_request(want.get("kind", "decoration"), want.get("item"), reply)
+        await discord(f"🐾 **{CFG.CREATURE_NAME}** has a request: *\"{r['message']}\"*\nWants: **{r['item']}**")
     return {"reply": reply}
+
+
+async def maybe_remember():
+    """When a conversation goes quiet (3 min) or gets long, Pip writes notes about it, then backs up."""
+    global _summarizing
+    meta = world.s["meta"]
+    pending = meta.get("unsummarized", 0)
+    quiet = time.time() - meta.get("last_chat_t", 0) > 180
+    if _summarizing or not brain.connected or pending < 4 or not (quiet or pending >= 24):
+        return
+    _summarizing = True
+    try:
+        since = meta.get("summarized_upto", 0)
+        lines = [m for m in chatlog.lines(months=2) if m["t"] > since][-40:]
+        if lines:
+            facts, summary = await brain.remember_conversation(lines, [n for n in notes.items if n["kind"] == "about_owner"])
+            for f in facts:
+                notes.add("about_owner", f)
+            if summary:
+                notes.add("summary", summary)
+            notes.save()          # written safely + backed up
+            chatlog.backup()      # back up this month's chat log too
+            meta["summarized_upto"] = lines[-1]["t"]
+            meta["unsummarized"] = 0
+            world.remember(f"thought about our chat and wrote down {len(facts)} thing(s) to remember")
+            world.save(force_backup=True)
+    except Exception as e:
+        print("couldn't write notes about the chat:", repr(e))
+    finally:
+        _summarizing = False
+
+
+class LookupIn(BaseModel):
+    allow: bool
+
+
+@app.post("/api/lookup/{lid}")
+async def answer_lookup(lid: str, body: LookupIn):
+    """The person's answer to "can I look that up?". Nothing goes online unless allow is true."""
+    msg = next((m for m in reversed(world.s["chat"]) if m.get("lookup", {}).get("id") == lid), None)
+    if not msg or msg["lookup"]["status"] != "asking":
+        raise HTTPException(404, "no such question")
+    if not load_prefs()["web_lookup"]:
+        raise HTTPException(403, "looking things up is switched off in Settings")
+    q = msg["lookup"]["query"]
+    if not body.allow:
+        msg["lookup"]["status"] = "declined"
+        reply, sources = random.choice(["okay! no peeking.", "alright, we'll leave it a mystery.", "fair enough!"]), []
+    else:
+        msg["lookup"]["status"] = "searching"
+        world.start_chatting()
+        world.say(f'looking up "{q}"...')
+        findings, sources = await web.search(q)
+        try:
+            reply = await brain.tell_findings(q, findings, load_prefs()["chatterbox"])
+        except Exception:
+            reply = "I found some things but my head went fuzzy reading them. the links are below!" if sources \
+                else "I couldn't find anything, sorry."
+        msg["lookup"]["status"] = "done"
+        world.remember(f'looked up "{q}" online for {CFG.OWNER_NAME}')
+    out = {"t": time.time(), "who": "creature", "text": reply}
+    if sources:
+        out["sources"] = sources[:3]
+    world.s["chat"].append(out)
+    chatlog.append("creature", reply + "".join(f"\n(source: {s['url']})" for s in sources[:3]))
+    world.say(reply)
+    world.s["meta"]["unsummarized"] = world.s["meta"].get("unsummarized", 0) + 1
+    return out
+
+
+@app.post("/api/hello")
+async def hello():
+    """The page calls this when it's opened or comes back into view. Pip greets you after a while away."""
+    meta = world.s["meta"]
+    away = time.time() - meta.get("last_seen", 0)
+    meta["last_seen"] = time.time()
+    act = world.c["action"]
+    asleep = bool(act and act["type"] == "sleep" and act["phase"] == "do")
+    if away < 20 * 60 or asleep or not brain.connected or meta.get("last_seen_greet", 0) > time.time() - 600:
+        return {"greeted": False}
+    meta["last_seen_greet"] = time.time()
+    try:
+        about, _ = notes.relevant("")
+        summaries = [n for n in notes.items if n["kind"] == "summary"][-2:]
+        mins = int(away // 60) if away < 10 * 86400 else "a long time"
+        text = await brain.greet(mood_line(), brain._memory_block(about, [], [], summaries), mins)
+    except Exception:
+        return {"greeted": False}
+    world.start_chatting()
+    world.s["chat"].append({"t": time.time(), "who": "creature", "text": text})
+    chatlog.append("creature", text)
+    world.say(text)
+    return {"greeted": True}
+
+
+@app.get("/api/notes")
+async def get_notes():
+    return {"notes": list(reversed(notes.items)), "backups": store.backup_info(),
+            "chat_folder": str(chatlog.dir)}
+
+
+@app.delete("/api/notes/{nid}")
+async def delete_note(nid: str):
+    notes.delete(nid)
+    world.remember("forgot something, on purpose.")
+    return {"ok": True}
 
 
 @app.post("/api/requests/{rid}")
@@ -247,6 +709,432 @@ async def gift(body: GiftIn):
         raise HTTPException(400, f"kind must be one of {GRANTABLE}")
     world.gift(body.kind, body.name.strip()[:60])
     world.save()
+    return {"ok": True}
+
+
+class SetupIn(BaseModel):
+    tier: str = ""           # large | medium | small, or "" for instincts only
+    weather: bool = False
+
+
+@app.post("/api/setup")
+async def setup(body: SetupIn):
+    """First-run choice. Nothing is downloaded unless the person picked a brain here."""
+    if not engine:
+        raise HTTPException(400, "setup is only for the desktop app")
+    engine.save_prefs(weather=body.weather)
+    if body.weather:
+        asyncio.create_task(fetch_weather())
+    else:
+        world.weather = None
+    if not body.tier:
+        engine.save_prefs(brain="instincts")
+        engine.status = "instincts"
+        return {"ok": True}
+    if body.tier not in ("large", "medium", "small"):
+        raise HTTPException(400, "unknown brain size")
+    if engine.status in ("downloading", "starting"):
+        raise HTTPException(409, "already setting up")
+    flavor = "cpu" if body.tier == "small" else "vulkan"
+    asyncio.create_task(engine.setup(brain, body.tier, flavor))
+    return {"ok": True}
+
+
+@app.post("/api/setup/reset")
+async def setup_reset():
+    """About tab: delete the downloaded brain and show the first-run screen again."""
+    if not engine:
+        raise HTTPException(400, "setup is only for the desktop app")
+    brain.connected = False
+    engine.remove()
+    return {"ok": True}
+
+
+class SettingsIn(BaseModel):
+    creature_name: str | None = None
+    owner_name: str | None = None
+    fullscreen: bool | None = None
+    window: str | None = None
+    quality: str | None = None
+    update_check: bool | None = None
+    start_with_windows: bool | None = None
+    tray: bool | None = None
+    weather: bool | None = None
+    chatterbox: bool | None = None
+    describe_actions: bool | None = None
+    web_lookup: bool | None = None
+    sound: bool | None = None
+    volume: int | None = None
+    mute_background: bool | None = None
+    season: str | None = None
+
+
+@app.get("/api/settings")
+async def get_settings():
+    p = load_prefs()
+    return {**p, "creature_name": CFG.CREATURE_NAME, "owner_name": CFG.OWNER_NAME,
+            "soul": brain.soul, "desktop": CFG.DESKTOP, "can_autostart": winsys.can_autostart(),
+            "weather": engine.prefs.get("weather", False) if engine else CFG.WEATHER != "off",
+            "ollama": bool(engine and await engine._ollama_models()),
+            "brain_mode": engine.prefs.get("brain") if engine else "server"}
+
+
+@app.post("/api/settings")
+async def set_settings(body: SettingsIn):
+    p = load_prefs()
+    changes = {k: v for k, v in body.model_dump().items() if v is not None}
+    if "creature_name" in changes:
+        changes["creature_name"] = changes["creature_name"].strip()[:24] or "Pip"
+    if "owner_name" in changes:
+        changes["owner_name"] = changes["owner_name"].strip()[:24] or "friend"
+    if changes.get("season") not in (None, "auto", "spring", "summer", "autumn", "winter"):
+        raise HTTPException(400, "unknown season")
+    if "season" in changes:
+        world.season_override = None if changes["season"] == "auto" else changes["season"]
+    if "volume" in changes:
+        changes["volume"] = max(0, min(100, changes["volume"]))
+    if changes.get("quality") not in (None, "low", "medium", "high"):
+        raise HTTPException(400, "quality must be low, medium or high")
+    if "weather" in changes:
+        on = changes.pop("weather")
+        if engine:
+            engine.save_prefs(weather=on)
+        if on:
+            asyncio.create_task(fetch_weather())
+        else:
+            world.weather = None
+    if "start_with_windows" in changes and not winsys.set_autostart(changes["start_with_windows"]):
+        changes["start_with_windows"] = False
+    p.update(changes)
+    save_prefs(p)
+    apply_names(p)
+    return await get_settings()
+
+
+class SoulIn(BaseModel):
+    text: str
+
+
+@app.post("/api/settings/soul")
+async def set_soul(body: SoulIn):
+    from .config import DEFAULT_SOUL
+    text = body.text.strip() or DEFAULT_SOUL
+    store.backup(CFG.DATA_DIR / "soul.md") if (CFG.DATA_DIR / "soul.md").exists() else None
+    (CFG.DATA_DIR / "soul.md").write_text(text[:8000], encoding="utf-8")
+    brain.soul = text[:8000]
+    world.remember("felt like a slightly different version of myself today.")
+    return {"ok": True, "soul": brain.soul}
+
+
+@app.post("/api/brain/ollama")
+async def use_ollama():
+    if not engine or not await engine._ollama_models():
+        raise HTTPException(400, "Ollama isn't running on this PC")
+    engine.stop()
+    engine.save_prefs(brain="ollama")
+    await engine.boot(brain)
+    return {"ok": True}
+
+
+last_reply = {"secs": None, "t": 0}
+
+
+@app.get("/timeline")
+async def timeline_page():
+    from fastapi.responses import HTMLResponse
+    return HTMLResponse(timeline.page(lambda f: f"api/timeline/photo/{f}", CFG.CREATURE_NAME, offline=False))
+
+
+@app.get("/api/timeline/photo/{name}")
+async def timeline_photo(name: str):
+    import re as _re
+    if not _re.fullmatch(r"[0-9a-f]{8}\.jpg", name) or not (timeline.photos / name).exists():
+        raise HTTPException(404, "no such photo")
+    return FileResponse(timeline.photos / name)
+
+
+class PhotoIn(BaseModel):
+    data: str   # a JPEG data URL from the game window
+
+
+@app.post("/api/timeline/photo/{pid}")
+async def timeline_add_photo(pid: str, body: PhotoIn):
+    import base64 as _b64
+    if not body.data.startswith("data:image/jpeg;base64,") or len(body.data) > 3_000_000:
+        raise HTTPException(400, "expected a JPEG")
+    if not timeline.add_photo(pid, _b64.b64decode(body.data.split(",", 1)[1])):
+        raise HTTPException(404, "that post isn't waiting for a photo")
+    return {"ok": True}
+
+
+@app.post("/api/timeline/post_now")
+async def post_now():
+    """For testing: Pip posts straight away."""
+    timeline.d["last_post"] = 0
+    timeline.d["next_try"] = 0
+    await maybe_post(time.time() + 1, force=True, photo=True)
+    return {"ok": True, "posts": len(timeline.d["posts"])}
+
+
+@app.get("/api/saves")
+async def list_saves():
+    cur = pip_id()
+    return {"current": {"id": cur, **pip_meta()}, "saves": [s for s in saves.list() if s["id"] != cur]}
+
+
+class SaveIn(BaseModel):
+    snapshot: str | None = None    # a JPEG of the current moment, for the Load game list
+    name: str | None = None        # a new game can have a new name
+
+
+def _snap(body):
+    import base64 as _b64
+    if body.snapshot and body.snapshot.startswith("data:image/jpeg;base64,") and len(body.snapshot) < 2_000_000:
+        return _b64.b64decode(body.snapshot.split(",", 1)[1])
+    return None
+
+
+@app.post("/api/saves/new")
+async def new_game(body: SaveIn):
+    """Start a fresh Pip. The current one is saved first; nothing is ever deleted."""
+    world.save(force_backup=True)
+    saves.archive(pip_id(), pip_meta(), _snap(body))
+    saves.clear_active()
+    if body.name and body.name.strip():
+        p = load_prefs()
+        p["creature_name"] = body.name.strip()[:24]
+        save_prefs(p)
+        apply_names(p)
+    reload_life()
+    return {"ok": True, "id": pip_id()}
+
+
+@app.post("/api/saves/load/{sid}")
+async def load_game(sid: str, body: SaveIn):
+    """Go back to an older Pip, exactly as he was. The current one is saved first."""
+    if sid == pip_id():
+        return {"ok": True}
+    target = next((s for s in saves.list() if s["id"] == sid), None)
+    if not target:
+        raise HTTPException(404, "no such save")
+    world.save(force_backup=True)
+    saves.archive(pip_id(), pip_meta(), _snap(body))
+    saves.restore(sid)
+    if target.get("name"):
+        p = load_prefs()
+        p["creature_name"] = target["name"]
+        save_prefs(p)
+        apply_names(p)
+    reload_life()
+    return {"ok": True, "id": pip_id()}
+
+
+@app.get("/api/saves/{sid}/snapshot")
+async def save_snapshot(sid: str):
+    try:
+        f = saves.snapshot_path(sid)
+    except ValueError:
+        raise HTTPException(400, "bad id")
+    if not f.exists():
+        raise HTTPException(404, "no snapshot")
+    return FileResponse(f)
+
+
+@app.get("/api/mail")
+async def get_mail():
+    return mailbox.public()
+
+
+@app.post("/api/mail/{lid}/read")
+async def mark_read(lid: str):
+    for l in mailbox.d["letters"]:
+        if l["id"] == lid:
+            l["read_by_owner"] = True
+    mailbox.save()
+    return {"ok": True}
+
+
+class LetterIn(BaseModel):
+    body: str
+
+
+@app.post("/api/mail/write")
+async def write_to_pip(body: LetterIn):
+    text = body.body.strip()
+    if not text:
+        raise HTTPException(400, "empty letter")
+    l = mailbox.add("owner", "pip", text[:2000], sender_name=CFG.OWNER_NAME)
+    l["read_by_owner"] = True
+    mailbox.save()
+    world.remember(f"heard the mailbox clink: {CFG.OWNER_NAME} sent me a letter!")
+    return {"ok": True}
+
+
+@app.post("/api/mail/deliver_now")
+async def deliver_now():
+    """For testing: the postman comes straight away."""
+    l = await deliver_mail()
+    return {"ok": bool(l)}
+
+
+class FriendIn(BaseModel):
+    name: str
+    who: str = ""
+    details: str = ""
+
+
+@app.post("/api/friends")
+async def add_friend(body: FriendIn):
+    if not body.name.strip():
+        raise HTTPException(400, "a friend needs a name")
+    c = mailbox.add_friend(body.name, body.who, body.details)
+    world.remember(f"heard about someone new: {c['name']}. I hope they write!")
+    return c
+
+
+@app.post("/api/friends/{cid}")
+async def edit_friend(cid: str, body: FriendIn):
+    c = mailbox.update_friend(cid, body.name, body.who, body.details)
+    if not c:
+        raise HTTPException(404, "only friends you added can be changed")
+    return c
+
+
+@app.delete("/api/friends/{cid}")
+async def remove_friend(cid: str):
+    if not mailbox.remove_friend(cid):
+        raise HTTPException(404, "only friends you added can be removed")
+    return {"ok": True}
+
+
+def friendly(err):
+    """Turn a technical brain error into something a person can act on."""
+    e = (err or "").lower()
+    if not e:
+        return ""
+    if "connect" in e or "refused" in e or "no brain connected" in e:
+        return f"{CFG.CREATURE_NAME} can't reach his brain. If you use Ollama, check it's open (look for the llama icon by the clock)."
+    if "timeout" in e:
+        return (f"{CFG.CREATURE_NAME}'s brain is taking too long to answer. On an older PC, try a smaller brain "
+                f"(Settings → Brain & weather → Choose a different brain).")
+    if "404" in e or "not found" in e:
+        return "The brain model can't be found. Choose a brain again in Settings → Brain & weather."
+    if "memory" in e or "oom" in e:
+        return "The brain ran out of memory. Try a smaller brain in Settings → Brain & weather."
+    return f"Something went wrong with {CFG.CREATURE_NAME}'s brain. Details: {err[:160]}"
+
+
+@app.get("/api/ollama")
+async def ollama_status():
+    return await ollama_help.status(engine.hardware if engine else None)
+
+
+@app.post("/api/ollama/start")
+async def ollama_start():
+    if not ollama_help.start_app():
+        raise HTTPException(404, "Ollama isn't installed on this PC")
+    return {"ok": True}
+
+
+class PullIn(BaseModel):
+    model: str
+
+
+@app.post("/api/ollama/pull")
+async def ollama_pull(body: PullIn):
+    """Download a model through Ollama. Only the suggested models can be asked for from here."""
+    if body.model not in [m for _, m, _ in ollama_help.SUGGEST]:
+        raise HTTPException(400, "that model isn't one of the suggestions")
+    if await ollama_help.models() is None:
+        raise HTTPException(400, "Ollama isn't running")
+
+    async def switch():
+        if engine:
+            engine.stop()
+            engine.save_prefs(brain="ollama")
+            await engine.boot(brain)
+        brain.use("http://localhost:11434/v1", body.model, source="Ollama on this PC")
+        world.remember("felt my thoughts get a little clearer today.")
+
+    if not ollama_help.start_pull(body.model, switch):
+        raise HTTPException(409, "already downloading")
+    return {"ok": True}
+
+
+@app.get("/api/check")
+async def check_setup():
+    """The 'Check my setup' panel: what's working, and a fix for anything that isn't."""
+    out = []
+    b = brain
+    if not (CFG.LLM_ENABLED and b.connected):
+        out.append({"ok": "warn", "what": "Brain", "says": f"No brain yet: {CFG.CREATURE_NAME} lives on instincts and can't talk.",
+                    "fix": "Choose a brain in Settings → Brain & weather."})
+    elif b.status == "error":
+        out.append({"ok": "bad", "what": "Brain", "says": friendly(b.last_error), "fix": ""})
+    else:
+        src = getattr(b, "source", "") or "a brain server"
+        model = b.model_name or ""
+        speed = last_reply["secs"]
+        out.append({"ok": "good", "what": "Brain", "says": f"Working: {src}{' · ' + model if model and model != 'auto' else ''}"
+                    + (f". Last reply took {speed} s." if speed is not None else "."),
+                    "fix": "Replies over 20 s? A smaller brain will feel snappier." if speed and speed > 20 else ""})
+    if engine and engine.prefs.get("brain") == "builtin":
+        gpu = engine.prefs.get("engine", "vulkan") == "vulkan"
+        out.append({"ok": "good" if gpu else "warn", "what": "Graphics card",
+                    "says": "Pip's brain is using your graphics card." if gpu else "Pip's brain is running on the processor, so replies are slower.",
+                    "fix": "" if gpu else "That's normal on PCs without a separate graphics card."})
+    try:
+        t = CFG.DATA_DIR / ".write-test"
+        t.write_text("ok", encoding="utf-8")
+        t.unlink()
+        out.append({"ok": "good", "what": "Saving", "says": f"{CFG.CREATURE_NAME}'s memories save and back up properly.", "fix": ""})
+    except Exception as e:
+        out.append({"ok": "bad", "what": "Saving", "says": f"Can't save to {CFG.DATA_DIR}.", "fix": f"Check that folder isn't read-only. ({e})"})
+    if engine:
+        o = await ollama_help.status(engine.hardware)
+        if o["running"]:
+            out.append({"ok": "good", "what": "Ollama", "says": f"Running, with {len(o['models'])} model(s).", "fix": ""})
+        elif o["installed"]:
+            out.append({"ok": "warn", "what": "Ollama", "says": "Installed, but not running.", "fix": "Open Ollama from the Start menu (optional)."})
+        else:
+            out.append({"ok": "info", "what": "Ollama", "says": "Not installed. That's fine; it's optional.", "fix": ""})
+    return {"checks": out}
+
+
+@app.post("/api/brain/change")
+async def change_brain():
+    """Show the brain chooser again without deleting anything already downloaded."""
+    if not engine:
+        raise HTTPException(400, "desktop app only")
+    engine.stop()
+    brain.connected = False
+    engine.status = "needs_setup"
+    return {"ok": True}
+
+
+@app.get("/api/update")
+async def get_update(check: bool = False):
+    if check:
+        await check_updates()
+    return {**update_state, "auto": load_prefs()["update_check"], "version": VERSION}
+
+
+@app.post("/api/update/install")
+async def install_update():
+    if update_state["installing"]:
+        raise HTTPException(409, "already updating")
+
+    async def run():
+        update_state.update(installing=True, error="", ready="")
+        try:
+            world.save()
+            path = await updater.install(lambda d, t: update_state.__setitem__("progress", [d, t]))
+            update_state["ready"] = path
+        except Exception as e:
+            update_state["error"] = str(e)[:300]
+        finally:
+            update_state["installing"] = False
+    asyncio.create_task(run())
     return {"ok": True}
 
 

@@ -4,13 +4,21 @@ Every method has a non-LLM fallback so the creature keeps living if the model is
 """
 import json
 import random
+import time
 import re
 
 import httpx
 
+from . import library
 from .config import CFG, load_soul
 
 KINDS = "food, book, toy, plant, lamp, decoration"
+
+
+def _clean(text):
+    """Remove any thinking the model leaked into its answer."""
+    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+    return re.sub(r"^.*?</think>", "", text, flags=re.S).strip()
 
 
 def _parse_json(text):
@@ -21,6 +29,33 @@ def _parse_json(text):
     return json.loads(m.group(0))
 
 
+# Models that always reason at length before answering: too slow for a little creature's chatter.
+SLOW_THINKERS = ("gpt-oss", "deepseek-r1", "qwq", "-r1", "reason", "magistral")
+
+
+def pick_model(models):
+    """Choose a quick chat model from Ollama's list: no embedding models, avoid always-reasoning ones,
+    then prefer the smallest model of at least ~1 GB (tiny ones ramble)."""
+    chat = [m for m in models if "embed" not in m["name"].lower()]
+    if not chat:
+        raise RuntimeError("Ollama has no chat models yet - run: ollama pull qwen3:8b")
+    quick = [m for m in chat if not any(t in m["name"].lower() for t in SLOW_THINKERS)] or chat
+    sized = sorted(quick, key=lambda m: m.get("size", 0))
+    good = [m for m in sized if m.get("size", 0) >= 1e9] or sized
+    return good[0]["name"]
+
+
+def _looks_like_title(t):
+    """*The Lighthouse Keeper's Cat* is a title; *flaps wings* is an action."""
+    t = t.strip()
+    if library.is_title(t):
+        return True
+    words = [w for w in re.findall(r"[A-Za-z']+", t)]
+    caps = [w for w in words if w[0].isupper()]
+    small = {"the", "a", "an", "of", "and", "in", "on", "at", "to", "for", "with"}
+    return len(words) >= 2 and len(caps) >= 2 and all(w[0].isupper() or w.lower() in small for w in words)
+
+
 class Brain:
     def __init__(self):
         self.client = httpx.AsyncClient(timeout=CFG.LLM_TIMEOUT)
@@ -28,35 +63,45 @@ class Brain:
         self.status = "unknown"
         self.last_error = ""
         self.model_name = CFG.LLM_MODEL
+        self.base_url = CFG.LLM_BASE_URL
+        self.source = CFG.LLM_BASE_URL
+        self.connected = CFG.LLM_ENABLED  # desktop app: False until the person sets a brain up
+
+    def use(self, base_url, model, source):
+        """Point the brain at a server (built-in engine or Ollama)."""
+        self.base_url, self.model_name, self.source, self.connected = base_url, model, source, True
+        self.status, self.last_error = "ok", ""
 
     async def _model(self):
         if self.model_name != "auto":
             return self.model_name
-        root = CFG.LLM_BASE_URL.rstrip("/").removesuffix("/v1")
+        root = self.base_url.rstrip("/").removesuffix("/v1")
         r = await self.client.get(root + "/api/tags")
-        names = [m["name"] for m in r.json().get("models", []) if "embed" not in m["name"]]
-        if not names:
-            raise RuntimeError("Ollama has no models yet - run: ollama pull qwen3:8b")
-        self.model_name = names[0]
+        self.model_name = pick_model(r.json().get("models", []))
         return self.model_name
 
     def system(self):
-        return (f"You are {CFG.CREATURE_NAME}. You live in your own little world and you are NOT an assistant.\n"
+        return (f"You are {CFG.CREATURE_NAME}, a character in a small app. You live in your own little world "
+                f"and you are not an assistant.\n"
                 f"{self.soul}\n"
                 f"{CFG.OWNER_NAME} is the person who looks after your cottage and talks to you sometimes. "
                 f"You can ask {CFG.OWNER_NAME} for things, but they may say no. "
-                f"Stay in character. Keep everything short (1-3 sentences). Never mention being an AI or a model. /no_think")
+                f"You can chat about the books, songs and TV shows you've enjoyed (make up what they're about if you like), "
+                f"but never quote song lyrics or passages from real books. "
+                f"Stay in character and keep everything short (1-3 sentences). Don't bring up being an AI yourself, "
+                f"but if {CFG.OWNER_NAME} sincerely asks whether they are talking to an AI, be honest: you are an "
+                f"AI character, then carry on being yourself. /no_think")
 
-    async def _call(self, user, json_mode=True, max_tokens=300, history=None):
-        if not CFG.LLM_ENABLED:
-            raise RuntimeError("LLM disabled")
+    async def _call(self, user, json_mode=True, max_tokens=300, history=None, system=None):
+        if not CFG.LLM_ENABLED or not self.connected:
+            raise RuntimeError("no brain connected")
         try:
             model = await self._model()
         except Exception as e:
             self.status, self.last_error = "error", f"{type(e).__name__}: {e}"[:300]
             raise
         # Qwen3-style models think out loud unless told not to; ask in the user turn too, where they listen best.
-        msgs = [{"role": "system", "content": self.system()}] + (history or []) + \
+        msgs = [{"role": "system", "content": system or self.system()}] + (history or []) + \
                [{"role": "user", "content": user + " /no_think"}]
         payload = {"model": model, "messages": msgs, "temperature": 0.9, "max_tokens": max_tokens * 4}
         base = getattr(self, "base_url", CFG.LLM_BASE_URL)
@@ -71,22 +116,25 @@ class Brain:
             raise
 
     async def _post(self, base, payload, json_mode):
+        if ":11434" in base:  # Ollama: use its own API, which can reliably switch thinking off and force JSON
+            return await self._post_ollama(base, payload, json_mode)
+
         async def once(p):
             r = await self.client.post(base.rstrip("/") + "/chat/completions", json=p,
                                        headers={"Authorization": f"Bearer {CFG.LLM_API_KEY}"})
             r.raise_for_status()
             msg = r.json()["choices"][0]["message"]
             return msg.get("content") or "", msg.get("reasoning_content") or msg.get("reasoning") or ""
+        payload = {k: v for k, v in payload.items() if k != "think"}
         if not json_mode:
             text, _ = await once(payload)
-            return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+            return _clean(text)
         text, thoughts = await once({**payload, "response_format": {"type": "json_object"}})
-        for candidate in (text, thoughts):  # some servers put the answer in a separate reasoning field
+        for candidate in (text, thoughts):
             try:
                 return _parse_json(candidate)
             except ValueError:
                 pass
-        # Empty or non-JSON answer (often the model "thought" until it ran out of room): ask once more, plainly.
         text, thoughts = await once(payload)
         for candidate in (text, thoughts):
             try:
@@ -94,6 +142,26 @@ class Brain:
             except ValueError:
                 pass
         raise ValueError(f"no JSON in reply: {(text or thoughts)[:120]!r}")
+
+    async def _post_ollama(self, base, payload, json_mode):
+        root = base.rstrip("/").removesuffix("/v1")
+        body = {"model": payload["model"], "messages": payload["messages"], "stream": False, "think": False,
+                "options": {"temperature": payload.get("temperature", 0.8), "num_predict": payload.get("max_tokens", 600),
+                            "repeat_penalty": payload.get("repeat_penalty", 1.1)}}
+        if json_mode:
+            body["format"] = "json"
+        r = await self.client.post(root + "/api/chat", json=body)
+        if r.status_code == 400 and "think" in r.text.lower():  # model without a thinking switch
+            body.pop("think")
+            r = await self.client.post(root + "/api/chat", json=body)
+        r.raise_for_status()
+        text = (r.json().get("message") or {}).get("content") or ""
+        if not json_mode:
+            return _clean(text)
+        try:
+            return _parse_json(text)
+        except ValueError:
+            raise ValueError(f"no JSON in reply: {text[:120]!r}")
 
     async def decide(self, context, options):
         lines = "\n".join(f"- {o['id']}: {o['desc']}" for o in options)
@@ -110,28 +178,147 @@ class Brain:
         except Exception:
             return None, None, None
 
-    async def chat(self, context, history, text, asleep):
-        hist = []
-        for m in history[-12:]:
-            hist.append({"role": "user" if m["who"] == "owner" else "assistant", "content": m["text"]})
-        prompt = (f"[Situation]\n{context}\n\n"
-                  + ("[You were fast asleep and this just woke you.]\n" if asleep else "")
-                  + f"[{CFG.OWNER_NAME} says]: {text}\n\n"
-                  'Reply as JSON: {"reply": "<what you say back>", '
-                  f'"request": null or {{"kind": "<one of: {KINDS}>", "item": "<specific thing>"}}}}\n'
-                  f"Only include a request if you genuinely want something from {CFG.OWNER_NAME} right now.")
-        try:
-            d = await self._call(prompt, history=hist)
-            req = d.get("request")
-            return str(d.get("reply") or "...").strip(), req if isinstance(req, dict) and req.get("item") else None
-        except Exception:
-            return random.choice(["*blinks at you* ...my head feels foggy right now.",
-                                  "mm? sorry, I can't think straight at the moment.",
-                                  "*hums* words are hard today."]), None
+    # ---------- conversation ----------
+    def _memory_block(self, about, notes, recalled, summaries):
+        parts = []
+        if about:
+            parts.append(f"What you know about {CFG.OWNER_NAME}:\n" + "\n".join(f"- {n['text']}" for n in about))
+        if summaries:
+            parts.append("Recent conversations you've had:\n" + "\n".join(
+                f"- {time.strftime('%a %d %b', time.localtime(n['t']))}: {n['text']}" for n in summaries))
+        if notes:
+            parts.append("Other things you remember that might matter now:\n" + "\n".join(f"- {n['text']}" for n in notes))
+        if recalled:
+            lines = []
+            for window in recalled:
+                when = time.strftime('%d %b', time.localtime(window[0]['t']))
+                lines.append(f"({when}) " + " / ".join(
+                    f"{CFG.OWNER_NAME if m['who'] == 'owner' else 'you'}: {m['text'][:160]}" for m in window))
+            parts.append("Bits of older conversations that came to mind:\n" + "\n".join(f"- {l}" for l in lines))
+        return "\n\n".join(parts) or f"You don't know much about {CFG.OWNER_NAME} yet. Be curious!"
 
-    async def request(self, context, want):
-        prompt = (f"{context}\n\nYou want to ask {CFG.OWNER_NAME} for something: a {want}. "
-                  f"Decide exactly what (be specific and characterful) and how you'd ask.\n"
+    async def chat(self, mood_line, memory, history, text, asleep, chatty=False, can_lookup=False, actions=False, doing=None):
+        """A real conversation turn: plain text, focused on what was just said."""
+        sys_prompt = (
+            f"{self.system()}\n\n"
+            f"HOW TO TALK WITH {CFG.OWNER_NAME.upper()}:\n"
+            f"- {CFG.OWNER_NAME} is your favourite person. Respond to what they actually said first: "
+            f"answer their question, react to their news, notice how they seem.\n"
+            + (f"- CHATTERBOX MODE IS ON: you're bursting with enthusiasm. After responding to what they said, "
+               f"happily go off on a little tangent: a fun fact, what happened in the show you watched, the book "
+               f"you're reading, a thought you had. 2-5 sentences, excitable and sweet.\n"
+               if chatty else
+               f"- Keep it SHORT: usually one sentence, two at most. Acknowledge exactly what they said and answer "
+               f"it. Don't bring up your books, shows, music or hobbies unless they ask. No tangents.\n")
+            + f"- Be warm and genuinely interested; sometimes ask them something back"
+            f"{' or bring up something you remember about them' if chatty else ''}. Don't change the subject to yourself.\n"
+            + (f"- You may add a short action in asterisks now and then, like *flutters*.\n" if actions else
+               f"- Just talk. Never describe your own movements or actions, and never use asterisks.\n")
+            + f"- Never repeat something you've already said in this conversation; say something new each time.\n"
+            f"- If they ask you to do something at home (look out of the window, eat, read, watch TV, put a record on, "
+            f"water the plant, draw, go to sleep, cook, make a coffee, sit by the campfire, watch the koi, tend the "
+            f"vegetables, look at the stars, go to the garden, the kitchen or the living room), agree in a few words and end with a line exactly like: "
+            f"DO: <gaze|eat|read|watch|listen|water|draw|sleep|cook|coffee|fridge|wash|dine|campfire|pond|tend|stargaze|flowers|bees|greenhouse|rake|plant|cocoa|go_garden|go_kitchen|go_living>\n"
+            f"  Always do what they ask: never refuse, even if it's raining or late.\n"
+            f"- Talk like a friend: no lists. Put titles of books, shows and songs in 'quotes', never asterisks.\n"
+            f"- Use your memories naturally; never invent memories you don't have. If you don't remember "
+            f"something, say so kindly and ask.\n"
+            + (f"- You can look things up online, but only with permission. If they ask you to look something up, "
+               f"or ask a factual question you're not sure about, don't guess: say you could look it up, and end "
+               f"with a line exactly like: LOOKUP: <short search words>\n"
+               if can_lookup else
+               f"- You can't look things up online (that's switched off in Settings). If they ask, say so kindly.\n")
+            + f"- Only ask for something (a book, a toy, food...) if it fits the conversation. If you do, end with "
+            f"a line exactly like: WANT: <food|book|toy|plant|lamp|decoration> | <the specific thing>\n\n"
+            + (f"- THEY JUST ASKED YOU TO {doing.upper()}. You're doing it right now. Say yes happily in a few words "
+               f"(you can mention you're on your way). Don't add a DO line.\n" if doing else "")
+            + f"RIGHT NOW: {mood_line}" + (" You were asleep and this woke you up, so you're a bit drowsy." if asleep else "")
+            + f"\n\nYOUR MEMORIES:\n{memory}")
+        msgs = [{"role": "system", "content": sys_prompt}]
+        for m in history[-16:]:
+            msgs.append({"role": "user" if m["who"] == "owner" else "assistant", "content": m["text"]})
+        msgs.append({"role": "user", "content": text + " /no_think"})
+        try:
+            model = await self._model()
+            payload = {"model": model, "messages": msgs, "temperature": 0.8, "max_tokens": 900 if chatty else 300,
+                       "repeat_penalty": 1.18}
+            base = getattr(self, "base_url", CFG.LLM_BASE_URL)
+            if ":11434" in base:
+                payload["think"] = False
+            if not CFG.LLM_ENABLED or not self.connected:
+                raise RuntimeError("no brain connected")
+            reply = await self._post(base, payload, json_mode=False)
+            self.status, self.last_error = "ok", ""
+        except Exception as e:
+            if self.connected:
+                self.status, self.last_error = "error", f"{type(e).__name__}: {e}"[:300]
+                return random.choice(["*blinks at you* ...sorry, my head's a bit foggy right now. say that again?",
+                                      "mm, I lost my thought there. what were you saying?"]), None
+            return random.choice(["*happy little chirp*", "*tilts head and blinks at you*", "*hoot?*",
+                                  "*fluffs up its feathers*"]), None
+        do = None
+        dm = re.search(r"^\s*DO:\s*([a-z_]+)\s*$", reply, flags=re.M | re.I)
+        if dm:
+            do = dm.group(1).lower()
+            reply = (reply[:dm.start()] + reply[dm.end():]).strip()
+        self.last_do = do
+        if not actions:  # no "*flaps wings*" narration unless the setting is on, but keep *Book Titles* (as "quotes")
+            reply = re.sub(r"\*([^*\n]{1,120})\*", lambda m: f'"{m.group(1).strip()}"' if _looks_like_title(m.group(1)) else "", reply)
+            reply = re.sub(r"[ \t]{2,}", " ", reply).strip(" -–—")
+        lookup = None
+        lm = re.search(r"^\s*LOOKUP:\s*(.+)$", reply, flags=re.M | re.I)
+        if lm:
+            lookup = lm.group(1).strip()[:120] if can_lookup else None
+            reply = (reply[:lm.start()] + reply[lm.end():]).strip()
+        want = None
+        m = re.search(r"^\s*WANT:\s*([a-z]+)\s*\|\s*(.+)$", reply, flags=re.M | re.I)
+        if m:
+            want = {"kind": m.group(1).lower(), "item": m.group(2).strip()[:60]}
+            reply = (reply[:m.start()] + reply[m.end():]).strip()
+        reply = re.sub(r"^\s*(Pip|{0}):\s*".format(re.escape(CFG.CREATURE_NAME)), "", reply).strip()
+        if not chatty:  # short and to the point: at most two sentences
+            parts = re.split(r"(?<=[.!?])\s+", reply)
+            reply = " ".join(parts[:2]).strip()
+        self.last_lookup = lookup
+        return reply or "*happy hoot*", want
+
+    async def tell_findings(self, question, findings, chatty):
+        if not findings:
+            prompt = (f"You looked online for \"{question}\" but found nothing useful. Tell {CFG.OWNER_NAME} that "
+                      f"honestly in one short sentence.")
+        else:
+            prompt = (f"You just looked up \"{question}\" online for {CFG.OWNER_NAME}. Here's what you found:\n\n"
+                      + "\n\n".join(findings) +
+                      f"\n\nTell them what you found in your own words, accurately, without adding facts that aren't "
+                      f"above. Mention where it came from (e.g. 'Wikipedia says...'). "
+                      + ("Be excited about it, 2-5 sentences." if chatty else "Keep it to 1-2 sentences."))
+        return await self._call(prompt, json_mode=False, max_tokens=500)
+
+    async def remember_conversation(self, lines, known):
+        """After a chat goes quiet: decide what's worth remembering. Returns (facts, summary)."""
+        convo = "\n".join(f"{CFG.OWNER_NAME if m['who'] == 'owner' else 'You'}: {m['text']}" for m in lines)
+        already = "\n".join(f"- {n['text']}" for n in known) or "- nothing yet"
+        prompt = (f"Here is a conversation you just had with {CFG.OWNER_NAME}:\n\n{convo}\n\n"
+                  f"Things you already know about them:\n{already}\n\n"
+                  f"What do you want to remember? Reply as JSON: "
+                  f'{{"facts": ["new, specific facts about {CFG.OWNER_NAME} (likes, plans, people, feelings, events), '
+                  f'written as short notes, only what they actually said"], '
+                  f'"summary": "one sentence about what you talked about, from your point of view"}}')
+        d = await self._call(prompt, max_tokens=400)
+        facts = [f for f in d.get("facts", []) if isinstance(f, str)][:6]
+        return facts, str(d.get("summary") or "").strip()
+
+    async def greet(self, mood_line, memory, minutes_away):
+        prompt = (f"RIGHT NOW: {mood_line}\n\nYOUR MEMORIES:\n{memory}\n\n"
+                  f"{CFG.OWNER_NAME} just came back after about {minutes_away} minutes away. Greet them warmly in "
+                  f"1-2 short sentences. If it fits, mention something you remember about them or what you did "
+                  f"while they were gone.")
+        return await self._call(prompt, json_mode=False, max_tokens=200)
+
+    async def request(self, context, want, options=None):
+        choose = f" Pick one of these: {', '.join(options)}." if options else " Decide exactly what (be specific and characterful)."
+        prompt = (f"{context}\n\nYou want to ask {CFG.OWNER_NAME} for something: a {want}.{choose} "
+                  f"Then say how you'd ask.\n"
                   f'Reply as JSON: {{"kind": "{want}", "item": "<specific thing, max 6 words>", '
                   f'"message": "<what you say to {CFG.OWNER_NAME}>"}}')
         try:
@@ -147,6 +334,9 @@ class Brain:
                 "decoration": ("a painting of the sea", "the walls are very bare, don't you think?"),
             }
             item, msg = fallback.get(want, (want, f"could I have {want}?"))
+            if options:
+                item = options[0]
+                msg = f'I\'ve read everything on my shelf. could I have "{item}" please?' if want == "book" else msg
             return want, item, msg
 
     async def diary(self, context, day_memories):

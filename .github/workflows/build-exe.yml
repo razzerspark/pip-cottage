@@ -2,11 +2,14 @@ name: Build Windows exe
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*"]          # releases: published for everyone
+    branches: ["dev"]     # test builds: downloadable from the Actions run only, never published
   workflow_dispatch:
 
 permissions:
   contents: write
+  id-token: write         # lets GitHub sign a record of how the .exe was built
+  attestations: write
 
 jobs:
   build:
@@ -17,22 +20,37 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        run: pip install -r requirements.txt pywebview pyinstaller
+        run: pip install -r requirements.txt pywebview pyinstaller pystray pillow
+      - name: Run tests (the build stops here if anything is broken)
+        run: |
+          pip install pytest
+          python -m pytest -q tests
       - name: Stamp version
         shell: bash
         run: echo "${GITHUB_REF_NAME} ($(git rev-parse --short HEAD))" > app/_version.txt
       - name: Build
         run: >
-          pyinstaller --noconfirm --onefile --windowed --name PipCottage
-          --add-data "app/static;app/static" --add-data "app/_version.txt;app"
+          pyinstaller --noconfirm --onefile --windowed --name PipCottage --icon app_icon.ico --splash build_assets/pyi_splash.png
+          --add-data "app/static;app/static" --add-data "app/data;app/data" --add-data "app/_version.txt;app"
           --collect-submodules uvicorn desktop.py
+      - name: Fingerprint
+        shell: bash
+        run: cd dist && sha256sum PipCottage.exe | tee PipCottage.exe.sha256
+      - name: Record how it was built (build attestation)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/PipCottage.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: PipCottage
-          path: dist/PipCottage.exe
+          name: PipCottage-${{ github.ref_name }}
+          path: |
+            dist/PipCottage.exe
+            dist/PipCottage.exe.sha256
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/PipCottage.exe
+          files: |
+            dist/PipCottage.exe
+            dist/PipCottage.exe.sha256
           generate_release_notes: true
