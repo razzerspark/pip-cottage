@@ -28,6 +28,8 @@ def words(text):
 
 
 class Store:
+    frozen = False   # set while Pip's data is being wiped: nothing gets written
+
     def __init__(self, data_dir: Path):
         self.dir = data_dir
         self.backups = data_dir / "backups"
@@ -35,6 +37,8 @@ class Store:
 
     # ---------- safe JSON ----------
     def write_json(self, path: Path, obj, backup=True):
+        if Store.frozen:
+            return
         tmp = path.with_suffix(path.suffix + ".tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(obj, f, indent=1, ensure_ascii=False)
@@ -103,6 +107,8 @@ class ChatLog:
         self.dir.mkdir(parents=True, exist_ok=True)
 
     def append(self, who, text):
+        if Store.frozen:
+            return
         path = self.dir / f"{datetime.now():%Y-%m}.jsonl"
         with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps({"t": time.time(), "who": who, "text": text}, ensure_ascii=False) + "\n")

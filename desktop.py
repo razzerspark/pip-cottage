@@ -94,6 +94,17 @@ class Desktop:
             return True
         return False
 
+    def open_data_folder(self):
+        """Show Pip's data folder (in AppData) in Explorer."""
+        try:
+            if os.name == "nt":
+                os.startfile(str(DATA))
+            else:
+                subprocess.Popen(["xdg-open", str(DATA)])
+            return True
+        except Exception:
+            return False
+
     def set_size(self, w, h):
         if self._window:
             self._window.resize(int(w), int(h))
@@ -193,6 +204,36 @@ def main():
             pass
     server.should_exit = True  # triggers a final save of Pip's world
     t.join(timeout=10)
+    finish_wipe()
+
+
+def finish_wipe():
+    """'Delete everything' in Settings: once the app has closed, remove Pip's folders completely."""
+    from app.main import WIPE
+    if not WIPE:
+        return
+    import shutil
+    try:   # the log file lives in the data folder: let go of it first
+        if sys.stdout and getattr(sys.stdout, "name", "").endswith("pip.log"):
+            sys.stdout.close()
+            sys.stdout = sys.stderr = open(os.devnull, "w")
+    except Exception:
+        pass
+    targets = [WIPE.get("data"), WIPE.get("brain")]
+    exp = WIPE.get("export")
+    if exp:
+        targets += [str(Path(exp) / "Pips Timeline.html"), str(Path(exp) / "Pips Timeline files")]
+    for target in filter(None, targets):
+        p = Path(target)
+        for _ in range(10):   # Windows can hold files for a moment after the window closes
+            try:
+                if p.is_dir():
+                    shutil.rmtree(p)
+                elif p.exists():
+                    p.unlink()
+                break
+            except OSError:
+                time.sleep(0.5)
 
 
 if __name__ == "__main__":

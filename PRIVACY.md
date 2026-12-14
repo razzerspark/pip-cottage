@@ -32,14 +32,21 @@ sent to Anthropic, the developer, or anyone else.
   - `backups\`: a copy after each memory write (the last 20 of each file plus one per day for 30
     days), so a damaged file can be restored automatically. Damaged files are kept as
     `*.damaged-*.json`, never silently thrown away.
+- `things\`: the pictures of things Pip has made, and `saves\`: every saved Pip from **New game**.
 - `%LOCALAPPDATA%\PipCottage`: the downloaded engine and brain model.
 - Your rough location is **never stored**; it's kept in memory while the app runs.
 - If you turn on **Start with Windows**, one entry named `PipCottage` is added to your user's
   startup list (`HKCU\...\CurrentVersion\Run`). Turning the setting off removes it; you can also
   see it in Task Manager → Startup apps.
 
-To remove everything, delete those two folders. The About tab also has a button that deletes the
-downloaded brain.
+These folders are separate from the app itself, so updating, moving or replacing the `.exe` (or its
+whole folder) never touches Pip. The only things next to the `.exe` are a copy of his timeline page
+and its pictures, which are rebuilt from his data whenever the app starts. **Settings → System** shows
+where his folder is and has an **Open this folder** button.
+
+To remove everything, use **Settings → System → Delete Pip completely** (type his name to confirm).
+The app closes and removes his folder, the timeline copy, and, if you tick the box, the downloaded
+brain. You can also just delete the two folders yourself.
 
 ## About the AI
 Pip is an AI character. It stays in character, but if you sincerely ask whether you're talking to

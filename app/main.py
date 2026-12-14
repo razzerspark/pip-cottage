@@ -126,6 +126,8 @@ def load_prefs():
 
 def save_prefs(p):
     import json
+    if Store.frozen:
+        return
     PREFS_PATH.write_text(json.dumps(p, indent=1), encoding="utf-8")
 
 
@@ -433,6 +435,7 @@ async def lifespan(app):
     global brain, engine
     brain = Brain()
     brain.people = mailbox.people
+    timeline.export(CFG.CREATURE_NAME)   # the page next to the .exe comes back even if that folder was replaced
     brain.surroundings = world.context
     world.extra_context = life_news
     world.load()
@@ -543,6 +546,38 @@ async def things_redraw(oid: str, pip: bool = False):
     if not await make_art(o, force_pip=pip):
         raise HTTPException(400, "Couldn't make a picture right now. Is Pip's brain connected?")
     return {"ok": True}
+
+
+class WipeIn(BaseModel):
+    confirm: str           # Pip's name, typed, so it can't happen by accident
+    brain: bool = False    # also delete the downloaded brain (desktop)
+
+
+WIPE = {}   # read by desktop.py once the window has closed
+
+
+@app.post("/api/wipe")
+async def wipe(body: WipeIn):
+    """Delete Pip completely: every saved Pip, his memories, chats, letters, timeline, things and settings."""
+    import shutil
+    if body.confirm.strip().lower() != CFG.CREATURE_NAME.lower():
+        raise HTTPException(400, f"Type {CFG.CREATURE_NAME}'s name to confirm.")
+    Store.frozen = True
+    if CFG.DESKTOP:   # the app closes, then the folders are removed once nothing has them open
+        WIPE.update(data=str(CFG.DATA_DIR), brain=str(engine.root) if (body.brain and engine) else "",
+                    export=os.environ.get("PIP_EXPORT_DIR", ""))
+        return {"ok": True, "quit": True}
+    for f in CFG.DATA_DIR.iterdir():   # server: empty the data folder and start a brand-new Pip
+        try:
+            shutil.rmtree(f) if f.is_dir() else f.unlink()
+        except OSError:
+            pass
+    Store.frozen = False
+    for d in (saves.dir, chatlog.dir, timeline.photos, store.backups):
+        d.mkdir(parents=True, exist_ok=True)
+    reload_life()
+    world.save()
+    return {"ok": True, "quit": False}
 
 
 @app.post("/api/command")

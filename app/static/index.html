@@ -48,6 +48,9 @@
   .thing .info { flex:1; min-width:0; } .thing .st, #p-things .st { color:var(--dim); font-size:12px; }
   .thing .btns { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
   .thing .btns .ghost { font-size:11px; padding:3px 7px; cursor:pointer; border:1px solid var(--line); border-radius:6px; background:none; color:inherit; font-family:inherit; }
+  details.danger { margin-top:12px; border:1px solid #7a3a3a; border-radius:8px; padding:8px 10px; }
+  details.danger summary { cursor:pointer; color:#e88; }
+  details.danger .no { background:#a33; color:#fff; border:0; border-radius:6px; padding:6px 12px; cursor:pointer; font:inherit; }
   .makeform { display:flex; gap:6px; margin-bottom:4px; } .makeform input { flex:1; }
   .req .item { color:var(--acc); }
   .req .st { font-size:12px; color:var(--dim); }
@@ -1268,7 +1271,18 @@ function drawMenu(){
     <p style="color:var(--dim)">No image AI? Every thing in Pip's life → things has a <b>prompt</b> you can paste into ChatGPT, Gemini or any image AI, and an <b>upload</b> button for the picture it makes. It's tidied into pixel art to match.</p>`; }
   if (setTab === 'system') body = `
     <div class="set"><div class="what">Start ${esc(S.name)} with Windows<small>${SET.can_autostart ? 'Starts quietly in the tray when you log in. You can also turn this off in Task Manager → Startup apps.' : 'Only available in the Windows .exe.'}</small></div>${sw('s-auto', SET.start_with_windows, !SET.can_autostart)}</div>
-    <div class="set"><div class="what">Keep ${esc(S.name)} living when the window is closed<small>${desk() ? `Closing hides the window to the tray (by the clock) so ${esc(S.name)} keeps living. Quit from the tray icon or this menu.` : 'Only in the desktop app.'}</small></div>${sw('s-tray', SET.tray, !desk())}</div>`;
+    <div class="set"><div class="what">Keep ${esc(S.name)} living when the window is closed<small>${desk() ? `Closing hides the window to the tray (by the clock) so ${esc(S.name)} keeps living. Quit from the tray icon or this menu.` : 'Only in the desktop app.'}</small></div>${sw('s-tray', SET.tray, !desk())}</div>
+    <h3 style="margin:16px 0 4px">Where ${esc(S.name)} lives</h3>
+    <p style="color:var(--dim);margin:0 0 6px">All of ${esc(S.name)}'s life is kept here, separate from the app${desk() ? ': his memories, chats, letters, timeline, the things he makes, every saved Pip and your settings. You can update, move or replace the app (or its whole folder) and he\'s still here when you open it again' : ''}.</p>
+    <p><code>${esc((S.about || {}).data_dir || '')}</code></p>
+    ${desk() ? `<div class="row"><button class="ghost" id="s-openfolder">Open this folder</button></div>` : ''}
+    <details class="danger"><summary>Delete ${esc(S.name)} completely</summary>
+      <p style="color:var(--dim)">This deletes <b>everything</b>: every saved Pip, all memories, chats, letters, his timeline, the things he's made, and your settings. It can't be undone.
+        ${desk() ? 'The app closes, and the folder above is removed.' : 'A brand-new Pip starts straight away.'}
+        If you only want a fresh start, use <b>New game</b> on the title screen instead: it keeps the old Pip safe.</p>
+      ${desk() ? `<label style="display:flex;gap:6px;align-items:center;margin:6px 0"><input type="checkbox" id="s-wipebrain"> Also delete the downloaded brain (you can download it again)</label>` : ''}
+      <div class="row"><input type="text" id="s-wipename" placeholder="type ${esc(S.name)} to confirm" autocomplete="off"><button class="no" id="s-wipe">Delete everything</button></div>
+      <p id="s-wipemsg" style="color:#e88"></p></details>`;
   menuBox.innerHTML = `<h2>Settings</h2><div class="sub">Changes save straight away.</div>
     <div class="tabs">${tabs.map(([k,l])=>`<button class="${k===setTab?'on':''}" onclick="setTab='${k}';drawMenu()">${l}</button>`).join('')}</div>${body}${back}`;
   const on = (id, f) => { const el = document.getElementById(id); if (el && !el.classList.contains('off-limits')) el.onclick = f; };
@@ -1282,6 +1296,14 @@ function drawMenu(){
   on('s-isave', async () => { const v = id => (document.getElementById(id) || {}).value;
     await setPref({image_url: v('s-iurl') ?? null, image_key: v('s-ikey') ?? null, image_model: v('s-imodel') ?? null}); });
   on('s-iforget', () => setPref({forget_image_key: true}));
+  on('s-openfolder', () => desk() && desk().open_data_folder());
+  on('s-wipe', async () => {
+    const r = await fetch('api/wipe', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({confirm: document.getElementById('s-wipename').value, brain: !!(document.getElementById('s-wipebrain') || {}).checked})});
+    const d = await r.json();
+    if (!r.ok){ document.getElementById('s-wipemsg').textContent = d.detail || 'That didn\'t work.'; return; }
+    if (d.quit && desk()) desk().quit(); else location.reload();
+  });
   on('s-auto', () => setPref({start_with_windows: !SET.start_with_windows}));
   on('s-tray', () => setPref({tray: !SET.tray}));
   on('s-snd', () => { toggleMute(); });
