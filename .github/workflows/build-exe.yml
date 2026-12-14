@@ -26,7 +26,7 @@ jobs:
         run: echo "${GITHUB_REF_NAME} ($(git rev-parse --short HEAD))" > app/_version.txt
       - name: Build
         run: >
-          pyinstaller --noconfirm --onefile --windowed --name PipCottage
+          pyinstaller --noconfirm --onefile --windowed --name PipCottage --icon app_icon.ico
           --add-data "app/static;app/static" --add-data "app/data;app/data" --add-data "app/_version.txt;app"
           --collect-submodules uvicorn desktop.py
       - name: Fingerprint

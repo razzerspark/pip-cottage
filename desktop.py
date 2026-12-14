@@ -111,12 +111,17 @@ class Desktop:
         except Exception as e:
             print("tray unavailable:", e)
             return
-        img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img)
-        d.ellipse((6, 8, 58, 60), fill=(249, 189, 67))         # Pip's golden body
-        d.ellipse((14, 20, 30, 36), fill=(255, 227, 154)); d.ellipse((34, 20, 50, 36), fill=(255, 227, 154))
-        d.ellipse((18, 24, 26, 32), fill=(56, 37, 31)); d.ellipse((38, 24, 46, 32), fill=(56, 37, 31))
-        d.polygon([(29, 36), (35, 36), (32, 42)], fill=(232, 138, 36))
+        try:  # the app icon (Pip on his blue badge)
+            img = Image.open(Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "app" / "static" / "art" / "app_icon.png").resize((64, 64))
+        except Exception:
+            img = None
+        if img is None:
+            img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+            d = ImageDraw.Draw(img)
+            d.ellipse((6, 8, 58, 60), fill=(249, 189, 67))         # Pip's golden body
+            d.ellipse((14, 20, 30, 36), fill=(255, 227, 154)); d.ellipse((34, 20, 50, 36), fill=(255, 227, 154))
+            d.ellipse((18, 24, 26, 32), fill=(56, 37, 31)); d.ellipse((38, 24, 46, 32), fill=(56, 37, 31))
+            d.polygon([(29, 36), (35, 36), (32, 42)], fill=(232, 138, 36))
         self._tray = pystray.Icon("PipCottage", img, "Pip's cottage", menu=pystray.Menu(
             pystray.MenuItem("Open Pip's cottage", lambda: self._window.show(), default=True),
             pystray.MenuItem("Quit (Pip will save)", lambda: self.quit())))
