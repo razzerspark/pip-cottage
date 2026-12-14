@@ -8,6 +8,9 @@
 A small creature that lives on its own in a little home (a living room, a kitchen and a garden), on your
 PC or 24/7 on a home server. He cooks, reads, watches TV, tends his vegetables, sits by the campfire, and
 talks with you, remembering what you tell him.
+Ask him to do things in the chat ("go to the garden", "make a coffee") or just click something in a room and he
+goes and does it. Every room has its own sounds (birds, the fire, the stove, the record player, the doors), made
+by the app as it plays, with a mute button (or press M).
 It has needs (energy, fullness, fun, company), a routine and memories. It decides what to do
 with an LLM, keeps a diary and asks you for things. You can watch it, chat with it and approve
 or deny its requests from any browser, including your phone.

@@ -29,7 +29,7 @@ GOING = {"cook": "heading to the stove", "coffee": "going to make a coffee", "fr
          "eat": "going for a snack", "read": "going to read", "gaze": "going to the window",
          "water": "going to water the plant", "draw": "going to draw", "play": "going to play",
          "admire": "going to look at something", "sleep": "getting ready for bed", "wander": "pottering about",
-         "watch": "going to watch TV", "listen": "going to put a record on", "think": "thinking", "chat": "chatting with you"}
+         "watch": "going to watch TV", "visit": "on the way", "listen": "going to put a record on", "think": "thinking", "chat": "chatting with you"}
 
 ACTIONS = {
     "eat":    dict(kinds=("food_bowl",), dur=25, fx={"hunger": 45}, label="eating"),
@@ -57,6 +57,7 @@ ACTIONS = {
     "admire": dict(kinds=("decoration", "lamp"), dur=30, fx={"fun": 6}, label="admiring"),
     "sleep":  dict(kinds=("bed",), dur=None, fx={}, label="sleeping"),
     "wander": dict(kinds=(), dur=0, fx={"fun": 2}, label="wandering about"),
+    "visit":  dict(kinds=(), dur=180, fx={"fun": 4}, label="pottering about"),   # "go to the garden" etc.
     "think":  dict(kinds=(), dur=40, fx={}, label="thinking"),
     "chat":   dict(kinds=(), dur=120, fx={}, label="chatting with you"),
 }
@@ -234,7 +235,7 @@ class World:
         elif act["phase"] == "do":
             if act["type"] == "sleep":
                 n = self.c["needs"]["energy"]
-                if not self.is_night() and n >= 90:
+                if not self.is_night() and n >= 90 and t >= act.get("min_until", 0):
                     self._finish(act)
             elif t >= act["ends_at"]:
                 self._finish(act)
@@ -277,7 +278,7 @@ class World:
         """Actions available right now, as ids the brain can pick from."""
         out = []
         for name, a in ACTIONS.items():
-            if name == "chat":
+            if name in ("chat", "visit"):
                 continue
             if not a["kinds"]:
                 if self.available(name):
@@ -344,15 +345,19 @@ class World:
                 best, best_s = opt["id"], s
         return best
 
-    def start(self, opt_id, thought, idea=None):
+    def start(self, opt_id, thought, idea=None, asked=False, room=None):
         a, _, oid = opt_id.partition(":")
         if a not in ACTIONS:
             a, oid = "wander", ""
+        if a == "visit":
+            room, oid = (oid if oid in ROOMS else self.c.get("room", "living")), ""
         o = self.obj(oid) if oid else None
         if ACTIONS[a]["kinds"] and not o:
             a, o = "wander", None
         here = self.c.get("room", "living")
-        if a in LIVING_ACTIONS:
+        if room in ROOMS and a in ("visit", "eat"):
+            pass  # asked for a particular room
+        elif a in LIVING_ACTIONS:
             room = "living"
         elif a == "eat":
             room = here if here in ("living", "kitchen") else "kitchen"
@@ -374,7 +379,10 @@ class World:
             title = library.pick("songs", avoid=o["meta"].get("played", [])[-50:])
         self.c["action"] = {"type": a, "obj": o["id"] if o else None, "phase": "walk", "tx": tx, "ty": ty,
                              "idea": idea, "title": title, "room": room, "from_room": here,
-                             "arrive_at": time.time() + travel / CFG.TIME_SCALE, "seed": random.random()}
+                             "arrive_at": time.time() + travel / CFG.TIME_SCALE, "seed": random.random(),
+                             "asked": asked}
+        if asked and a == "sleep":  # a proper nap, even in the daytime
+            self.c["action"]["min_until"] = time.time() + (travel + 600) / CFG.TIME_SCALE
         self.c["room"] = room
         if not thought and title:
             thought = random.choice([f'ooh, "{title}" is on!', f'time for "{title}"', f'one more episode of "{title}"...']) \
@@ -527,13 +535,53 @@ class World:
             self.say("oh. okay. hmph.")
         return r
 
+    def command(self, what, room=None):
+        """The owner asked him to do something: he does it now, whatever he was doing (even asleep).
+        what: an action name ("cook", "watch"...) or "visit:<room>". Returns a short reply, or None if unknown."""
+        a, _, target = what.partition(":")
+        if a == "visit":
+            if target not in ROOMS:
+                return None
+            act = self.c["action"]
+            if self.c.get("room") == target and act and act["type"] in ("visit", "wander", "chat"):
+                return "I'm already here!"
+            self.start(f"visit:{target}", f"off to the {ROOM_NAMES[target]}!", asked=True)
+            return f"okay, going to the {ROOM_NAMES[target]}!"
+        if a not in ACTIONS or a in ("wander", "think", "chat", "visit"):
+            return None
+        act = self.c["action"]
+        if act and act["type"] == a and (a != "eat" or not room or act.get("room") == room):
+            return "I'm already on it!"
+        extra = ""
+        if a in ("eat", "dine") and self.food() <= 0:
+            a, extra = "cook", "there's no food left, so I'll cook some! "
+        kinds = ACTIONS[a]["kinds"]
+        if kinds:
+            objs = self.objs(*kinds)
+            if a == "eat":
+                objs = [o for o in objs if o["meta"].get("food", 0) > 0] or objs
+            if not objs:
+                return None
+            opt = f"{a}:{objs[0]['id']}"
+        else:
+            opt = a
+        if ACTIONS[a].get("room") == "garden" and self.wet():
+            extra += "brr, it's wet out there, but okay! "
+        self.start(opt, None, asked=True, room=room)
+        if not self.c["thought"] or time.time() - self.c["thought_at"] > 2:
+            self.say(GOING.get(a, "on my way") + "!")
+        return (extra + random.choice(["okay!", "on my way!", "good idea!", "sure!"])).strip()
+
     def start_chatting(self):
         """Stop what I'm doing and pay attention (for a couple of minutes after each message)."""
         act = self.c["action"]
         if act and act["type"] == "sleep" and act["phase"] == "do":
             return  # stays in bed, but still answers
+        if act and (act.get("asked") or act["type"] not in ("wander", "think", "chat", "visit")):
+            return  # carries on with what he's doing (or was asked to do) and talks at the same time
         self.c["action"] = {"type": "chat", "obj": None, "phase": "do", "tx": self.c["x"], "ty": self.c["y"],
-                            "ends_at": time.time() + ACTIONS["chat"]["dur"] / CFG.TIME_SCALE, "idea": None}
+                            "ends_at": time.time() + ACTIONS["chat"]["dur"] / CFG.TIME_SCALE, "idea": None,
+                            "room": self.c.get("room", "living"), "seed": (act or {}).get("seed")}
 
     def gift(self, kind, item):
         self.grant(kind, item)
@@ -593,6 +641,9 @@ class World:
                 label = f'{verb} "{act["title"]}"'
             elif act["phase"] == "ponder":
                 label = "pondering..."
+            elif act["type"] == "visit":
+                rn = ROOM_NAMES.get(act.get("room"), "house")
+                label = f"heading to the {rn}" if act["phase"] == "walk" else f"pottering about in the {rn}"
             else:
                 label = GOING.get(act["type"], "on the move") if act["phase"] == "walk" else \
                     ACTIONS[act["type"]]["label"] + (f" {o['name']}" if o and act["type"] in ("play", "admire", "water") else "")

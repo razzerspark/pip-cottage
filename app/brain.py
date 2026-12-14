@@ -185,7 +185,7 @@ class Brain:
             parts.append("Bits of older conversations that came to mind:\n" + "\n".join(f"- {l}" for l in lines))
         return "\n\n".join(parts) or f"You don't know much about {CFG.OWNER_NAME} yet. Be curious!"
 
-    async def chat(self, mood_line, memory, history, text, asleep, chatty=False, can_lookup=False, actions=False):
+    async def chat(self, mood_line, memory, history, text, asleep, chatty=False, can_lookup=False, actions=False, doing=None):
         """A real conversation turn: plain text, focused on what was just said."""
         sys_prompt = (
             f"{self.system()}\n\n"
@@ -205,8 +205,9 @@ class Brain:
             + f"- Never repeat something you've already said in this conversation; say something new each time.\n"
             f"- If they ask you to do something at home (look out of the window, eat, read, watch TV, put a record on, "
             f"water the plant, draw, go to sleep, cook, make a coffee, sit by the campfire, watch the koi, tend the "
-            f"vegetables, look at the stars), agree in a few words and end with a line exactly like: "
-            f"DO: <gaze|eat|read|watch|listen|water|draw|sleep|cook|coffee|campfire|pond|tend|stargaze|flowers|bees|greenhouse>\n"
+            f"vegetables, look at the stars, go to the garden, the kitchen or the living room), agree in a few words and end with a line exactly like: "
+            f"DO: <gaze|eat|read|watch|listen|water|draw|sleep|cook|coffee|fridge|wash|dine|campfire|pond|tend|stargaze|flowers|bees|greenhouse|go_garden|go_kitchen|go_living>\n"
+            f"  Always do what they ask: never refuse, even if it's raining or late.\n"
             f"- Talk like a friend: no lists.\n"
             f"- Use your memories naturally; never invent memories you don't have. If you don't remember "
             f"something, say so kindly and ask.\n"
@@ -217,7 +218,9 @@ class Brain:
                f"- You can't look things up online (that's switched off in Settings). If they ask, say so kindly.\n")
             + f"- Only ask for something (a book, a toy, food...) if it fits the conversation. If you do, end with "
             f"a line exactly like: WANT: <food|book|toy|plant|lamp|decoration> | <the specific thing>\n\n"
-            f"RIGHT NOW: {mood_line}" + (" You were asleep and this woke you up, so you're a bit drowsy." if asleep else "")
+            + (f"- THEY JUST ASKED YOU TO {doing.upper()}. You're doing it right now. Say yes happily in a few words "
+               f"(you can mention you're on your way). Don't add a DO line.\n" if doing else "")
+            + f"RIGHT NOW: {mood_line}" + (" You were asleep and this woke you up, so you're a bit drowsy." if asleep else "")
             + f"\n\nYOUR MEMORIES:\n{memory}")
         msgs = [{"role": "system", "content": sys_prompt}]
         for m in history[-16:]:
@@ -242,7 +245,7 @@ class Brain:
             return random.choice(["*happy little chirp*", "*tilts head and blinks at you*", "*hoot?*",
                                   "*fluffs up its feathers*"]), None
         do = None
-        dm = re.search(r"^\s*DO:\s*([a-z]+)\s*$", reply, flags=re.M | re.I)
+        dm = re.search(r"^\s*DO:\s*([a-z_]+)\s*$", reply, flags=re.M | re.I)
         if dm:
             do = dm.group(1).lower()
             reply = (reply[:dm.start()] + reply[dm.end():]).strip()

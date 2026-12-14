@@ -16,7 +16,7 @@ from .brain import Brain
 from .engine import Engine
 from . import updater, winsys
 from .config import CFG
-from . import library, lookup as web
+from . import intent, library, lookup as web
 from .memory import ChatLog, Notes, Store
 from .world import GRANTABLE, World
 
@@ -29,7 +29,8 @@ _summarizing = False
 brain: Brain = None  # created at startup
 PREFS_PATH = CFG.DATA_DIR / "prefs.json"
 PREF_DEFAULTS = {"creature_name": "", "owner_name": "", "chatterbox": False, "web_lookup": False, "describe_actions": False, "fullscreen": False, "window": "1180x760",
-                 "quality": "medium", "update_check": True, "start_with_windows": False, "tray": False}
+                 "quality": "medium", "update_check": True, "start_with_windows": False, "tray": False,
+                 "sound": True, "volume": 60, "mute_background": True}
 update_state = {"check": None, "checked_at": 0, "installing": False, "progress": [0, 0], "error": "", "ready": ""}
 
 
@@ -248,6 +249,33 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 class ChatIn(BaseModel):
     text: str
+    view: str | None = None   # the room you're looking at, for "come here"
+
+
+class CommandIn(BaseModel):
+    action: str               # "cook", "watch"... or "visit:garden"
+    room: str | None = None
+
+
+def doing_text(what):
+    from .world import ACTIONS, ROOM_NAMES
+    a, _, room = what.partition(":")
+    if a == "visit":
+        return f"go to the {ROOM_NAMES.get(room, room)}"
+    return ACTIONS[a]["label"] if a in ACTIONS else a
+
+
+@app.post("/api/command")
+async def command(body: CommandIn):
+    """Clicking something in a room, or "Call Pip here": he goes and does it, whatever he was up to."""
+    said = world.command(body.action[:30], body.room if body.room in ("living", "kitchen") else None)
+    if said is None:
+        raise HTTPException(400, "he doesn't know how to do that")
+    world.say(said)
+    meta = world.s["meta"]
+    meta["last_seen"] = time.time()
+    world.save()
+    return {"said": said}
 
 
 class DecisionIn(BaseModel):
@@ -307,6 +335,10 @@ async def chat(body: ChatIn):
     act = world.c["action"]
     asleep = bool(act and act["type"] == "sleep" and act["phase"] == "do")
     world.start_chatting()
+    # "go to the garden", "watch some TV": he does it straight away, without waiting on the brain
+    asked = intent.parse(text, CFG.CREATURE_NAME, body.view if body.view in ("living", "kitchen", "garden") else None)
+    asked_reply = world.command(asked) if asked else None
+    doing = doing_text(asked) if asked_reply else None
     history = list(world.s["chat"])
     now = time.time()
     world.s["chat"].append({"t": now, "who": "owner", "text": text})
@@ -314,7 +346,7 @@ async def chat(body: ChatIn):
     prefs = load_prefs()
     reply, want = await brain.chat(mood_line(prefs["chatterbox"]), memory_for(text, history, now), history, text, asleep,
                                    chatty=prefs["chatterbox"], can_lookup=prefs["web_lookup"],
-                                   actions=prefs["describe_actions"])
+                                   actions=prefs["describe_actions"], doing=doing)
     # a near-copy of something he just said? ask once more for something fresh
     recent = [m["text"] for m in history if m["who"] == "creature"][-4:]
     def same(a, b):
@@ -324,8 +356,10 @@ async def chat(body: ChatIn):
         reply, want = await brain.chat(mood_line(prefs["chatterbox"]), memory_for(text, history, now), history,
                                        text + " (say something new, don't repeat yourself)", asleep,
                                        chatty=prefs["chatterbox"], can_lookup=prefs["web_lookup"],
-                                       actions=prefs["describe_actions"])
-    do = getattr(brain, "last_do", None)
+                                       actions=prefs["describe_actions"], doing=doing)
+    do = None if asked_reply else getattr(brain, "last_do", None)
+    if asked_reply and not brain.connected:
+        reply = asked_reply
     msg = {"t": time.time(), "who": "creature", "text": reply}
     if getattr(brain, "last_lookup", None):
         msg["lookup"] = {"id": f"{time.time():.0f}", "query": brain.last_lookup, "status": "asking"}
@@ -341,20 +375,8 @@ async def chat(body: ChatIn):
     if asleep:
         n["energy"] = max(0.0, n["energy"] - 3)
     world.say(reply)
-    if do:  # "go look out of the window" -> he actually goes
-        kinds = {"gaze": "window", "eat": "food_bowl", "read": "bookshelf", "watch": "tv", "listen": "radio",
-                 "water": "plant", "draw": "desk", "sleep": "bed"}
-        from .world import ACTIONS
-        if do in kinds:
-            objs = world.objs(kinds[do])
-            if objs and not (do == "eat" and world.food() <= 0):
-                world.start(f"{do}:{objs[0]['id']}", reply)
-        elif do in ACTIONS and not ACTIONS[do]["kinds"]:
-            if world.available(do):
-                world.start(do, reply)
-            else:
-                world.say("hmm, not right now. " + ("it's too wet outside!" if world.wet() and ACTIONS[do].get("room") == "garden"
-                                                   else "maybe later?"))
+    if do:  # the brain agreed to do something we didn't spot: he really does it
+        world.command(f"visit:{do[3:]}" if do.startswith("go_") else do)
     if want and len(world.pending()) < 4:
         r = world.add_request(want.get("kind", "decoration"), want.get("item"), reply)
         await discord(f"🐾 **{CFG.CREATURE_NAME}** has a request: *\"{r['message']}\"*\nWants: **{r['item']}**")
@@ -536,6 +558,9 @@ class SettingsIn(BaseModel):
     chatterbox: bool | None = None
     describe_actions: bool | None = None
     web_lookup: bool | None = None
+    sound: bool | None = None
+    volume: int | None = None
+    mute_background: bool | None = None
 
 
 @app.get("/api/settings")
@@ -556,6 +581,8 @@ async def set_settings(body: SettingsIn):
         changes["creature_name"] = changes["creature_name"].strip()[:24] or "Pip"
     if "owner_name" in changes:
         changes["owner_name"] = changes["owner_name"].strip()[:24] or "friend"
+    if "volume" in changes:
+        changes["volume"] = max(0, min(100, changes["volume"]))
     if changes.get("quality") not in (None, "low", "medium", "high"):
         raise HTTPException(400, "quality must be low, medium or high")
     if "weather" in changes:
