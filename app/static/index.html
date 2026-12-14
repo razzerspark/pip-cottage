@@ -677,8 +677,10 @@ function drawGarden(t, c){
 }
 function drawSeasonFx(t, sea){
   if (sea === 'winter' && !['rain','storm'].includes(wxKind())){           // gentle snowfall
-    g.fillStyle = 'rgba(255,255,255,.9)';
-    for (let i = 0; i < 70; i++) g.fillRect((i * 173 + Math.sin(t / 1100 + i) * 24 + 1536) % 1536, (i * 89 + t * .05) % 1024, 4, 4);
+    for (let i = 0; i < 46; i++){                                          // soft round flakes, near ones bigger and faster
+      const near = i % 3 === 0, sp = near ? .045 : .025, r = near ? 2.6 : 1.5;
+      const x = (i * 173 + Math.sin(t / (1400 + i * 37) + i) * 30 + 1536) % 1536, y = (i * 89 + t * sp) % 1060 - 20;
+      g.fillStyle = `rgba(255,255,255,${near ? .85 : .55})`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
   }
   if (sea === 'autumn'){                                                    // leaves drifting down
     const cols = ['#d9662a', '#e8952e', '#b8401f', '#f2c14e'];
