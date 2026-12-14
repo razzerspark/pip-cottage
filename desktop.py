@@ -25,8 +25,7 @@ if sys.stdout is None or sys.stderr is None:
     sys.stdout = sys.stderr = open(DATA / "pip.log", "a", buffering=1, encoding="utf-8")
 
 os.environ.setdefault("DATA_DIR", str(DATA))
-os.environ.setdefault("LLM_BASE_URL", "http://localhost:11434/v1")
-os.environ.setdefault("LLM_MODEL", "auto")          # use whatever model their Ollama has
+os.environ["PIP_DESKTOP"] = "1"
 os.environ.setdefault("UPDATE_CHECK_MINUTES", "0")  # the exe doesn't self-update from git
 try:
     os.environ.setdefault("OWNER_NAME", os.getlogin())

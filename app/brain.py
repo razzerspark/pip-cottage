@@ -28,11 +28,19 @@ class Brain:
         self.status = "unknown"
         self.last_error = ""
         self.model_name = CFG.LLM_MODEL
+        self.base_url = CFG.LLM_BASE_URL
+        self.source = CFG.LLM_BASE_URL
+        self.connected = CFG.LLM_ENABLED  # desktop app: False until the person sets a brain up
+
+    def use(self, base_url, model, source):
+        """Point the brain at a server (built-in engine or Ollama)."""
+        self.base_url, self.model_name, self.source, self.connected = base_url, model, source, True
+        self.status, self.last_error = "ok", ""
 
     async def _model(self):
         if self.model_name != "auto":
             return self.model_name
-        root = CFG.LLM_BASE_URL.rstrip("/").removesuffix("/v1")
+        root = self.base_url.rstrip("/").removesuffix("/v1")
         r = await self.client.get(root + "/api/tags")
         names = [m["name"] for m in r.json().get("models", []) if "embed" not in m["name"]]
         if not names:
@@ -41,15 +49,18 @@ class Brain:
         return self.model_name
 
     def system(self):
-        return (f"You are {CFG.CREATURE_NAME}. You live in your own little world and you are NOT an assistant.\n"
+        return (f"You are {CFG.CREATURE_NAME}, a character in a small app. You live in your own little world "
+                f"and you are not an assistant.\n"
                 f"{self.soul}\n"
                 f"{CFG.OWNER_NAME} is the person who looks after your cottage and talks to you sometimes. "
                 f"You can ask {CFG.OWNER_NAME} for things, but they may say no. "
-                f"Stay in character. Keep everything short (1-3 sentences). Never mention being an AI or a model. /no_think")
+                f"Stay in character and keep everything short (1-3 sentences). Don't bring up being an AI yourself, "
+                f"but if {CFG.OWNER_NAME} sincerely asks whether they are talking to an AI, be honest: you are an "
+                f"AI character, then carry on being yourself. /no_think")
 
     async def _call(self, user, json_mode=True, max_tokens=300, history=None):
-        if not CFG.LLM_ENABLED:
-            raise RuntimeError("LLM disabled")
+        if not CFG.LLM_ENABLED or not self.connected:
+            raise RuntimeError("no brain connected")
         try:
             model = await self._model()
         except Exception as e:
@@ -60,7 +71,7 @@ class Brain:
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
         try:
-            r = await self.client.post(CFG.LLM_BASE_URL.rstrip("/") + "/chat/completions", json=payload,
+            r = await self.client.post(self.base_url.rstrip("/") + "/chat/completions", json=payload,
                                        headers={"Authorization": f"Bearer {CFG.LLM_API_KEY}"})
             r.raise_for_status()
             text = r.json()["choices"][0]["message"]["content"] or ""
@@ -101,6 +112,9 @@ class Brain:
             req = d.get("request")
             return str(d.get("reply") or "...").strip(), req if isinstance(req, dict) and req.get("item") else None
         except Exception:
+            if not self.connected:  # no brain set up: Pip can't talk, so it answers in noises, honestly
+                return random.choice(["*happy little chirp*", "*tilts head and blinks at you*", "*hoot?*",
+                                      "*fluffs up its feathers*"]), None
             return random.choice(["*blinks at you* ...my head feels foggy right now.",
                                   "mm? sorry, I can't think straight at the moment.",
                                   "*hums* words are hard today."]), None

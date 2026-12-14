@@ -227,7 +227,7 @@ class World:
         if (n["energy"] < 15 or (self.is_night() and n["energy"] < 85)) and self.objs("bed"):
             return self.start(f"sleep:{self.objs('bed')[0]['id']}", "*yawns* bedtime.")
         t = time.time()
-        if allow_llm and CFG.LLM_ENABLED and t - self.s["meta"]["last_llm_decide"] > CFG.LLM_DECIDE_EVERY:
+        if allow_llm and getattr(self, "brain_on", CFG.LLM_ENABLED) and t - self.s["meta"]["last_llm_decide"] > CFG.LLM_DECIDE_EVERY:
             self.s["meta"]["last_llm_decide"] = t
             self.c["action"] = {"type": "think", "phase": "ponder", "since": t}
             self.signals.append(("decide", None))

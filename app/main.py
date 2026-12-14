@@ -12,12 +12,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .brain import Brain
+from .engine import Engine
 from .config import CFG
 from .world import GRANTABLE, World
 
 CFG.DATA_DIR.mkdir(parents=True, exist_ok=True)
 world = World(CFG.DATA_DIR / "world.json")
 brain: Brain = None  # created at startup
+engine: Engine = None  # desktop app only: built-in brain and first-run setup
 STATIC = Path(__file__).parent / "static"
 
 
@@ -79,6 +81,8 @@ async def _locate(c):
 
 async def fetch_weather():
     if CFG.WEATHER == "off":
+        return
+    if engine and not engine.prefs.get("weather"):  # desktop: only after the person opts in
         return
     try:
         async with httpx.AsyncClient(timeout=15) as c:
@@ -148,6 +152,7 @@ async def life_loop():
     while True:
         await asyncio.sleep(1)
         now = time.time()
+        world.brain_on = CFG.LLM_ENABLED and brain.connected
         try:
             world.tick(now - last)
         except Exception as e:
@@ -166,14 +171,20 @@ async def life_loop():
 
 @asynccontextmanager
 async def lifespan(app):
-    global brain
+    global brain, engine
     brain = Brain()
     world.load()
+    if CFG.DESKTOP:
+        brain.connected = False
+        engine = Engine(CFG.DATA_DIR)
+        asyncio.create_task(engine.boot(brain))
     task = asyncio.create_task(life_loop())
     updater = asyncio.create_task(update_loop())
     yield
     task.cancel()
     updater.cancel()
+    if engine:
+        engine.stop()
     world.save()
 
 
@@ -203,8 +214,11 @@ async def index():
 @app.get("/api/state")
 async def state():
     s = world.public()
-    s["brain"] = {"enabled": CFG.LLM_ENABLED, "status": brain.status, "error": brain.last_error,
-                  "model": brain.model_name}
+    s["brain"] = {"enabled": CFG.LLM_ENABLED and brain.connected, "status": brain.status,
+                  "error": brain.last_error, "model": brain.model_name, "source": brain.source}
+    s["setup"] = engine.public() if engine else None
+    s["about"] = {"data_dir": str(CFG.DATA_DIR), "desktop": CFG.DESKTOP,
+                  "weather": (engine.prefs.get("weather", False) if engine else CFG.WEATHER != "off")}
     s["version"] = VERSION
     return s
 
@@ -247,6 +261,44 @@ async def gift(body: GiftIn):
         raise HTTPException(400, f"kind must be one of {GRANTABLE}")
     world.gift(body.kind, body.name.strip()[:60])
     world.save()
+    return {"ok": True}
+
+
+class SetupIn(BaseModel):
+    tier: str = ""           # large | medium | small, or "" for instincts only
+    weather: bool = False
+
+
+@app.post("/api/setup")
+async def setup(body: SetupIn):
+    """First-run choice. Nothing is downloaded unless the person picked a brain here."""
+    if not engine:
+        raise HTTPException(400, "setup is only for the desktop app")
+    engine.save_prefs(weather=body.weather)
+    if body.weather:
+        asyncio.create_task(fetch_weather())
+    else:
+        world.weather = None
+    if not body.tier:
+        engine.save_prefs(brain="instincts")
+        engine.status = "instincts"
+        return {"ok": True}
+    if body.tier not in ("large", "medium", "small"):
+        raise HTTPException(400, "unknown brain size")
+    if engine.status in ("downloading", "starting"):
+        raise HTTPException(409, "already setting up")
+    flavor = "cpu" if body.tier == "small" else "vulkan"
+    asyncio.create_task(engine.setup(brain, body.tier, flavor))
+    return {"ok": True}
+
+
+@app.post("/api/setup/reset")
+async def setup_reset():
+    """About tab: delete the downloaded brain and show the first-run screen again."""
+    if not engine:
+        raise HTTPException(400, "setup is only for the desktop app")
+    brain.connected = False
+    engine.remove()
     return {"ok": True}
 
 

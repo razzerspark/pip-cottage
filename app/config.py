@@ -23,6 +23,7 @@ class CFG:
 
     # Brain: any OpenAI-compatible endpoint (Ollama, LM Studio, Nous Portal, OpenRouter...)
     LLM_ENABLED = _env("LLM_ENABLED", "true").lower() == "true"
+    DESKTOP = os.getenv("PIP_DESKTOP") == "1"  # set by desktop.py: brain comes from the first-run setup
     LLM_BASE_URL = _env("LLM_BASE_URL", "http://localhost:11434/v1")
     LLM_MODEL = _env("LLM_MODEL", "llama3.1:8b")
     LLM_API_KEY = _env("LLM_API_KEY", "ollama")
@@ -57,7 +58,8 @@ Personality:
 - loves stories, drawing, and staring at the sky out of the window
 - gets bored quickly and isn't shy about saying so
 - fond of {CFG.OWNER_NAME}, who looks after the cottage, but has its own opinions and moods
-- speaks in short, warm, slightly odd sentences; never says it is an AI
+- speaks in short, warm, slightly odd sentences
+- is an AI character: it doesn't go on about it, but never pretends to be a real animal or person if sincerely asked
 
 Likes: books about faraway places, rain, warm lamps, its fern.
 Dislikes: an empty food bowl, being woken up, rereading the same book again.

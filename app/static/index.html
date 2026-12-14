@@ -43,6 +43,25 @@
   .entry .when { color:var(--dim); font-size:12px; }
   .brain { font-size:12px; color:var(--dim); margin-top:8px; }
   .brain.err { color:var(--bad); }
+  .overlay { position:fixed; inset:0; background:rgba(12,10,18,.88); display:none; align-items:center; justify-content:center; z-index:10; padding:16px; overflow-y:auto; }
+  .overlay.on { display:flex; }
+  .modal { background:var(--panel); border:1px solid var(--line); border-radius:12px; max-width:640px; width:100%; padding:22px; }
+  .modal h2 { margin:0 0 6px; font-size:20px; }
+  .modal p { margin:8px 0; color:var(--dim); }
+  .modal p b, .modal .opt b { color:var(--text); }
+  .honest { border-left:3px solid var(--acc); padding:6px 10px; background:#1f1a2b; border-radius:4px; color:var(--text) !important; }
+  .opt { display:flex; gap:10px; align-items:flex-start; border:1px solid var(--line); border-radius:8px; padding:9px 10px; margin:6px 0; cursor:pointer; }
+  .opt input { margin-top:4px; }
+  .opt small { color:var(--dim); display:block; }
+  .tag { background:var(--good); color:#122; font-size:11px; border-radius:6px; padding:0 6px; margin-left:6px; }
+  .modal a, .pane a { color:var(--acc); }
+  .bigbar { height:12px; background:#151120; border-radius:6px; overflow:hidden; margin:10px 0 4px; }
+  .bigbar span { display:block; height:100%; width:0; background:var(--acc); transition:width .5s; }
+  .row { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
+  .ghost { background:none; border:1px solid var(--line); color:var(--text); border-radius:6px; padding:7px 12px; cursor:pointer; font:inherit; }
+  .about h3 { font-size:14px; margin:14px 0 4px; color:var(--acc); }
+  .about p, .about li { color:var(--dim); margin:4px 0; }
+  .about code { color:var(--text); word-break:break-all; }
 </style>
 </head>
 <body>
@@ -67,6 +86,7 @@
       <button data-t="diary">diary</button>
       <button data-t="log">life log</button>
       <button data-t="gift">gift</button>
+      <button data-t="about">about</button>
     </div>
     <div class="pane on" id="p-chat">
       <div id="chatlog"></div>
@@ -75,6 +95,7 @@
     <div class="pane" id="p-req"></div>
     <div class="pane" id="p-diary"></div>
     <div class="pane" id="p-log"></div>
+    <div class="pane about" id="p-about"></div>
     <div class="pane" id="p-gift">
       <p style="color:var(--dim)">Surprise them with something. It appears in the cottage straight away.</p>
       <form id="giftform" style="flex-direction:column">
@@ -89,6 +110,7 @@
     </div>
   </div>
 </div>
+<div class="overlay" id="setup"><div class="modal" id="setupbox"></div></div>
 <script>
 const T = 48, P = 3;               // tile size, art pixel size (16x16 art per tile)
 const cv = document.getElementById('c'), g = cv.getContext('2d');
@@ -253,7 +275,7 @@ function render(){
   const b = S.brain, be = document.getElementById('brain');
   be.className = 'brain' + (b.status==='error' ? ' err' : '');
   be.textContent = !b.enabled ? 'brain: off (simple instincts only)' :
-    b.status==='error' ? `brain: can't reach ${b.model}. ${b.error}` : `brain: ${b.model} · ${b.status}`;
+    b.status==='error' ? `brain: can't reach ${b.model}. ${b.error}` : `brain: ${b.source && b.source.startsWith('http') ? b.model : (b.source||b.model)} · ${b.status}`;
   be.textContent += S.version ? `  ·  code: ${S.version}` : '';
 
   if (S.chat.length !== lastChatLen){
@@ -279,8 +301,101 @@ function render(){
     `<div class="entry"><span class="when">${when(m.t)}</span> ${esc(m.text)}</div>`).join('');
 }
 
+
+// ---------- first-run setup (desktop app) ----------
+const MB = b => (b/1048576).toFixed(0) + ' MB', GB = b => (b/1073741824).toFixed(1) + ' GB';
+let setupDrawn = '';
+function renderSetup(){
+  const st = S.setup, ov = document.getElementById('setup');
+  const show = st && ['needs_setup','downloading','starting','error'].includes(st.status);
+  ov.classList.toggle('on', !!show);
+  if (!show) { setupDrawn = ''; return; }
+  const box = document.getElementById('setupbox');
+  if (st.status === 'downloading' || st.status === 'starting'){
+    const p = st.progress, pct = p.total ? Math.round(p.done/p.total*100) : 0;
+    const html = `<h2>Waking ${esc(S.name)} up…</h2><p>${esc(p.step || 'Getting ready')}</p>
+      <div class="bigbar"><span style="width:${st.status==='starting'?100:pct}%"></span></div>
+      <p>${p.total ? `${MB(p.done)} of ${MB(p.total)} (${pct}%)` : 'This can take a minute the first time.'}</p>
+      ${st.error ? `<p>${esc(st.error)}</p>` : ''}
+      <p>Each file is checked against the fingerprint its source publishes before it's used. You can close this window; the download carries on when you reopen it.</p>`;
+    if (html !== setupDrawn) { box.innerHTML = html; setupDrawn = html; }
+    return;
+  }
+  if (setupDrawn.startsWith('form')) return;  // don't wipe the person's choices while they're deciding
+  setupDrawn = 'form';
+  const hw = st.hardware || {gpus:[], ram_gb:0, recommended:'small'};
+  const rec = hw.recommended;
+  const gpuText = hw.gpus.length ? hw.gpus.map(g => `${esc(g.name)}${g.vram_gb ? ` (${g.vram_gb} GB)` : ''}`).join(', ') : 'no separate graphics card found';
+  const opts = Object.entries(st.models).map(([k,m]) => `
+    <label class="opt"><input type="radio" name="tier" value="${k}" ${k===rec?'checked':''}>
+      <span><b>${esc(m.label)}</b> · ${GB(m.bytes)}${k===rec?'<span class="tag">recommended for this PC</span>':''}
+      <small>For ${esc(m.for)}. From <a href="https://huggingface.co/${esc(m.repo)}" target="_blank">huggingface.co/${esc(m.repo)}</a></small></span></label>`).join('');
+  box.innerHTML = `<h2>Welcome to ${esc(S.name)}'s cottage</h2>
+    <p class="honest">${esc(S.name)} is an <b>AI character</b>. This app was made with <b>Claude</b>, Anthropic's AI, which wrote most of its code.
+      It's free and open source: <a href="https://github.com/razzerspark/pip-cottage" target="_blank">read every line on GitHub</a>.</p>
+    <p>To think and talk, ${esc(S.name)} needs a <b>brain</b>: a small AI model that runs entirely on this PC.
+      Nothing you say to ${esc(S.name)} leaves your computer.</p>
+    <p>This PC: ${gpuText}${hw.ram_gb ? `, ${hw.ram_gb} GB memory` : ''}.</p>
+    ${st.error ? `<p class="honest">Last attempt failed: ${esc(st.error)}</p>` : ''}
+    ${opts}
+    <label class="opt"><input type="radio" name="tier" value="">
+      <span><b>No brain for now</b><small>${esc(S.name)} lives on simple instincts and can't talk. Nothing is downloaded. You can add a brain later from the About tab.</small></span></label>
+    <p>A brain also needs the free <b>llama.cpp</b> engine (${MB(st.engine.bytes.vulkan)} for graphics cards, ${MB(st.engine.bytes.cpu)} otherwise),
+      build ${esc(st.engine.build)} from <a href="https://github.com/${esc(st.engine.repo)}" target="_blank">github.com/${esc(st.engine.repo)}</a>.
+      Files are saved in <code>${esc(st.folder)}</code> and every one is checked against the fingerprint its source publishes.</p>
+    <label class="opt"><input type="checkbox" id="wx">
+      <span><b>Show the real weather outside ${esc(S.name)}'s window</b>
+      <small>Looks up a rough location (about 10 km) from your internet connection using geojs.io, then the weather from open-meteo.com. The location is never saved or shown.</small></span></label>
+    <div class="row"><button class="go" id="setupgo">Download and wake ${esc(S.name)}</button></div>`;
+  const go = document.getElementById('setupgo');
+  box.querySelectorAll('input[name=tier]').forEach(r => r.onchange = () => {
+    go.textContent = r.value ? `Download and wake ${S.name}` : `Start with instincts only`; });
+  go.onclick = async () => {
+    const tier = (box.querySelector('input[name=tier]:checked')||{}).value || '';
+    go.disabled = true; setupDrawn = '';
+    await post('api/setup', {tier, weather: document.getElementById('wx').checked});
+  };
+}
+
+function renderAbout(){
+  const a = S.about || {}, st = S.setup, b = S.brain;
+  const brainLine = !b.enabled ? 'none: simple instincts only' : `${esc(b.source || '')}${b.model ? ` (${esc(b.model)})` : ''}`;
+  document.getElementById('p-about').innerHTML = `
+    <h3>Made with AI</h3>
+    <p>${esc(S.name)} is an AI character, and this app was built with <b>Claude</b>, Anthropic's AI, which wrote most of the code.
+      It's free and open source: <a href="https://github.com/razzerspark/pip-cottage" target="_blank">github.com/razzerspark/pip-cottage</a>.</p>
+    <h3>${esc(S.name)}'s brain</h3>
+    <p>${brainLine}. It runs on this ${a.desktop ? 'PC' : 'server'}; conversations aren't sent anywhere else.</p>
+    <h3>What this app connects to</h3>
+    <ul>
+      ${a.desktop ? `<li>Only if you chose a brain: <code>github.com/ggml-org/llama.cpp</code> and <code>huggingface.co</code>, once, to download it.</li>` : ''}
+      <li>${a.weather ? 'Weather is on' : 'Weather is off'}: <code>get.geojs.io</code> for a rough location (kept in memory only) and <code>api.open-meteo.com</code> for the weather.</li>
+      <li>Nothing else. No accounts, no tracking, no analytics.</li>
+    </ul>
+    <h3>What's stored, and where</h3>
+    <p>${esc(S.name)}'s life (memories, diary, chats) and personality: <code>${esc(a.data_dir || '')}</code>.
+      ${st ? `Downloaded brain files: <code>${esc(st.folder)}</code>.` : ''} Nothing is stored anywhere else.</p>
+    ${st ? `<div class="row"><button class="ghost" id="rmbrain">${b.enabled ? 'Remove downloaded brain' : 'Set up a brain'}</button></div>` : ''}
+    <h3>Version</h3><p><code>${esc(S.version || 'local')}</code></p>
+    <h3>Credits</h3>
+    <p>Code and pixel art: written with Claude. Brain engine: llama.cpp (MIT licence).
+      Brain models: Qwen3.5 by the Qwen team, GGUF packaging by Unsloth (see each model page for its licence).
+      Weather: Open-Meteo.</p>`;
+  const rm = document.getElementById('rmbrain');
+  if (rm) rm.onclick = async () => {
+    if (b.enabled && !confirmRemove()) return;
+    await post('api/setup/reset', {}); setupDrawn = '';
+  };
+}
+let rmArmed = false;
+function confirmRemove(){
+  const rm = document.getElementById('rmbrain');
+  if (!rmArmed){ rmArmed = true; rm.textContent = 'Click again to delete the brain files'; setTimeout(()=>{rmArmed=false;},4000); return false; }
+  rmArmed = false; return true;
+}
+
 async function poll(){
-  try { S = await (await fetch('api/state')).json(); render(); } catch(e) {}
+  try { S = await (await fetch('api/state')).json(); render(); renderSetup(); if (tab==='about' && !rmArmed) renderAbout(); } catch(e) {}
   setTimeout(poll, 1000);
 }
 async function post(url, body){ const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}); return r.json(); }
