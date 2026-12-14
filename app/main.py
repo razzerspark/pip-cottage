@@ -15,10 +15,15 @@ from .brain import Brain
 from .engine import Engine
 from . import updater, winsys
 from .config import CFG
+from .memory import ChatLog, Notes, Store
 from .world import GRANTABLE, World
 
 CFG.DATA_DIR.mkdir(parents=True, exist_ok=True)
-world = World(CFG.DATA_DIR / "world.json")
+store = Store(CFG.DATA_DIR)
+world = World(CFG.DATA_DIR / "world.json", store)
+chatlog = ChatLog(store)
+notes = Notes(store)
+_summarizing = False
 brain: Brain = None  # created at startup
 PREFS_PATH = CFG.DATA_DIR / "prefs.json"
 PREF_DEFAULTS = {"creature_name": "", "owner_name": "", "fullscreen": False, "window": "1180x760",
@@ -201,6 +206,8 @@ async def life_loop():
             asyncio.create_task(fetch_weather())
         while world.signals:
             asyncio.create_task(handle_signal(*world.signals.pop(0)))
+        if world.s["meta"].get("unsummarized", 0) >= 4:
+            asyncio.create_task(maybe_remember())
         if now - last_save > 20:
             world.save()
             last_save = now
@@ -264,6 +271,24 @@ async def state():
     return s
 
 
+def mood_line():
+    c = world.c
+    w = world.weather
+    act = world.public()["creature"]["label"]
+    return (f"you're feeling {world.mood()} and were {act}. It's {time.strftime('%A %H:%M')}"
+            f"{' at night' if world.is_night() else ''}." + (f" Outside it's {w['desc']}, {w['temp']}°C." if w else ""))
+
+
+def memory_for(text, history, now):
+    about, rel = notes.relevant(text)
+    summaries = [n for n in notes.items if n["kind"] == "summary"][-3:]
+    rel = [n for n in rel if n["kind"] != "summary"][:5]
+    # only recall older messages: not the one just sent, nor the ones already in the conversation window
+    since = min(history[-16]["t"] if len(history) >= 16 else (history[0]["t"] if history else now), now)
+    recalled = chatlog.search(text, exclude_after=since)
+    return brain._memory_block(about, rel, recalled, summaries)
+
+
 @app.post("/api/chat")
 async def chat(body: ChatIn):
     text = body.text.strip()[:500]
@@ -271,20 +296,96 @@ async def chat(body: ChatIn):
         raise HTTPException(400, "empty")
     act = world.c["action"]
     asleep = bool(act and act["type"] == "sleep" and act["phase"] == "do")
+    world.start_chatting()
     history = list(world.s["chat"])
-    world.s["chat"].append({"t": time.time(), "who": "owner", "text": text})
-    reply, req = await brain.chat(world.context(), history, text, asleep)
+    now = time.time()
+    world.s["chat"].append({"t": now, "who": "owner", "text": text})
+    chatlog.append("owner", text)
+    reply, want = await brain.chat(mood_line(), memory_for(text, history, now), history, text, asleep)
     world.s["chat"].append({"t": time.time(), "who": "creature", "text": reply})
     world.s["chat"] = world.s["chat"][-200:]
+    chatlog.append("creature", reply)
+    meta = world.s["meta"]
+    meta["unsummarized"] = meta.get("unsummarized", 0) + 2
+    meta["last_chat_t"] = time.time()
+    meta["last_seen"] = time.time()
     n = world.c["needs"]
     n["social"] = min(100.0, n["social"] + 12)
     if asleep:
         n["energy"] = max(0.0, n["energy"] - 3)
     world.say(reply)
-    world.remember(f'{CFG.OWNER_NAME} said "{text[:80]}" and I said "{reply[:80]}"')
-    if req and len(world.pending()) < 4:
-        world.add_request(req.get("kind", "decoration"), req.get("item"), reply)
+    if want and len(world.pending()) < 4:
+        r = world.add_request(want.get("kind", "decoration"), want.get("item"), reply)
+        await discord(f"🐾 **{CFG.CREATURE_NAME}** has a request: *\"{r['message']}\"*\nWants: **{r['item']}**")
     return {"reply": reply}
+
+
+async def maybe_remember():
+    """When a conversation goes quiet (3 min) or gets long, Pip writes notes about it, then backs up."""
+    global _summarizing
+    meta = world.s["meta"]
+    pending = meta.get("unsummarized", 0)
+    quiet = time.time() - meta.get("last_chat_t", 0) > 180
+    if _summarizing or not brain.connected or pending < 4 or not (quiet or pending >= 24):
+        return
+    _summarizing = True
+    try:
+        since = meta.get("summarized_upto", 0)
+        lines = [m for m in chatlog.lines(months=2) if m["t"] > since][-40:]
+        if lines:
+            facts, summary = await brain.remember_conversation(lines, [n for n in notes.items if n["kind"] == "about_owner"])
+            for f in facts:
+                notes.add("about_owner", f)
+            if summary:
+                notes.add("summary", summary)
+            notes.save()          # written safely + backed up
+            chatlog.backup()      # back up this month's chat log too
+            meta["summarized_upto"] = lines[-1]["t"]
+            meta["unsummarized"] = 0
+            world.remember(f"thought about our chat and wrote down {len(facts)} thing(s) to remember")
+            world.save(force_backup=True)
+    except Exception as e:
+        print("couldn't write notes about the chat:", repr(e))
+    finally:
+        _summarizing = False
+
+
+@app.post("/api/hello")
+async def hello():
+    """The page calls this when it's opened or comes back into view. Pip greets you after a while away."""
+    meta = world.s["meta"]
+    away = time.time() - meta.get("last_seen", 0)
+    meta["last_seen"] = time.time()
+    act = world.c["action"]
+    asleep = bool(act and act["type"] == "sleep" and act["phase"] == "do")
+    if away < 20 * 60 or asleep or not brain.connected or meta.get("last_seen_greet", 0) > time.time() - 600:
+        return {"greeted": False}
+    meta["last_seen_greet"] = time.time()
+    try:
+        about, _ = notes.relevant("")
+        summaries = [n for n in notes.items if n["kind"] == "summary"][-2:]
+        mins = int(away // 60) if away < 10 * 86400 else "a long time"
+        text = await brain.greet(mood_line(), brain._memory_block(about, [], [], summaries), mins)
+    except Exception:
+        return {"greeted": False}
+    world.start_chatting()
+    world.s["chat"].append({"t": time.time(), "who": "creature", "text": text})
+    chatlog.append("creature", text)
+    world.say(text)
+    return {"greeted": True}
+
+
+@app.get("/api/notes")
+async def get_notes():
+    return {"notes": list(reversed(notes.items)), "backups": store.backup_info(),
+            "chat_folder": str(chatlog.dir)}
+
+
+@app.delete("/api/notes/{nid}")
+async def delete_note(nid: str):
+    notes.delete(nid)
+    world.remember("forgot something, on purpose.")
+    return {"ok": True}
 
 
 @app.post("/api/requests/{rid}")
@@ -399,6 +500,7 @@ class SoulIn(BaseModel):
 async def set_soul(body: SoulIn):
     from .config import DEFAULT_SOUL
     text = body.text.strip() or DEFAULT_SOUL
+    store.backup(CFG.DATA_DIR / "soul.md") if (CFG.DATA_DIR / "soul.md").exists() else None
     (CFG.DATA_DIR / "soul.md").write_text(text[:8000], encoding="utf-8")
     brain.soul = text[:8000]
     world.remember("felt like a slightly different version of myself today.")

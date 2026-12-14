@@ -3,7 +3,6 @@
 All game rules live here. The LLM never mutates state directly; it only picks
 from options this module offers, and this module applies the results.
 """
-import json
 import random
 import time
 import uuid
@@ -27,6 +26,7 @@ ACTIONS = {
     "sleep":  dict(kinds=("bed",), dur=None, fx={}, label="sleeping"),
     "wander": dict(kinds=(), dur=0, fx={"fun": 2}, label="wandering about"),
     "think":  dict(kinds=(), dur=40, fx={}, label="thinking"),
+    "chat":   dict(kinds=(), dur=120, fx={}, label="chatting with you"),
 }
 
 DRAWING_IDEAS = ["a moon with a hat", "the fern, but enormous", "a map of somewhere that doesn't exist",
@@ -78,30 +78,38 @@ def clamp(v):
 
 
 class World:
-    def __init__(self, path):
+    def __init__(self, path, store):
         self.path = path
+        self.store = store  # safe writes + backups (memory.Store)
+        self._last_backup = 0
         self.s = None
         self.signals = []  # things the main loop should hand to the brain
         self.weather = None  # live weather, filled in by main.fetch_weather
 
     # ---------- persistence ----------
     def load(self):
-        if self.path.exists():
-            self.s = json.loads(self.path.read_text(encoding="utf-8"))
+        self.s = self.store.read_json(self.path, None)  # restores from backup if the file is damaged
+        if self.s:
             away = time.time() - self.s["meta"]["last_tick"]
             self.c["action"] = None
             if away > 120:
                 self._decay(min(away, 3 * 3600))
                 self.remember(f"everything went dark for a while ({int(away // 60)} minutes). strange.")
+            if self.path.name in self.store.restored:
+                self.remember("had a horrible muddled feeling, but my memories came back from the backup. phew.")
         else:
             self.s = default_state()
             self.remember("I woke up in a little cottage. it seems to be mine.")
         self.s["meta"]["last_tick"] = time.time()
+        self.s["meta"].setdefault("last_seen", 0)
 
-    def save(self):
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.s, indent=1), encoding="utf-8")
-        tmp.replace(self.path)
+    def save(self, force_backup=False):
+        """Saved every 20 s; backed up at most every 10 minutes (or whenever asked)."""
+        now = time.time()
+        backup = force_backup or now - self._last_backup > 600
+        self.store.write_json(self.path, self.s, backup=backup)
+        if backup:
+            self._last_backup = now
 
     # ---------- helpers ----------
     @property
@@ -303,6 +311,8 @@ class World:
             self.say("*stretches* morning.")
         elif a == "gaze":
             self.remember("looked out of the window for a while")
+        elif a == "chat":
+            pass
         self.c["last_action"] = a
         self.c["action"] = None
 
@@ -374,6 +384,14 @@ class World:
             self.remember(f"{CFG.OWNER_NAME} said no to {r['item']}." + (f' they said: "{note}"' if note else ""))
             self.say("oh. okay. hmph.")
         return r
+
+    def start_chatting(self):
+        """Stop what I'm doing and pay attention (for a couple of minutes after each message)."""
+        act = self.c["action"]
+        if act and act["type"] == "sleep" and act["phase"] == "do":
+            return  # stays in bed, but still answers
+        self.c["action"] = {"type": "chat", "obj": None, "phase": "do", "tx": self.c["x"], "ty": self.c["y"],
+                            "ends_at": time.time() + ACTIONS["chat"]["dur"] / CFG.TIME_SCALE, "idea": None}
 
     def gift(self, kind, item):
         self.grant(kind, item)

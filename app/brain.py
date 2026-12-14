@@ -4,6 +4,7 @@ Every method has a non-LLM fallback so the creature keeps living if the model is
 """
 import json
 import random
+import time
 import re
 
 import httpx
@@ -134,27 +135,91 @@ class Brain:
         except Exception:
             return None, None, None
 
-    async def chat(self, context, history, text, asleep):
-        hist = []
-        for m in history[-12:]:
-            hist.append({"role": "user" if m["who"] == "owner" else "assistant", "content": m["text"]})
-        prompt = (f"[Situation]\n{context}\n\n"
-                  + ("[You were fast asleep and this just woke you.]\n" if asleep else "")
-                  + f"[{CFG.OWNER_NAME} says]: {text}\n\n"
-                  'Reply as JSON: {"reply": "<what you say back>", '
-                  f'"request": null or {{"kind": "<one of: {KINDS}>", "item": "<specific thing>"}}}}\n'
-                  f"Only include a request if you genuinely want something from {CFG.OWNER_NAME} right now.")
+    # ---------- conversation ----------
+    def _memory_block(self, about, notes, recalled, summaries):
+        parts = []
+        if about:
+            parts.append(f"What you know about {CFG.OWNER_NAME}:\n" + "\n".join(f"- {n['text']}" for n in about))
+        if summaries:
+            parts.append("Recent conversations you've had:\n" + "\n".join(
+                f"- {time.strftime('%a %d %b', time.localtime(n['t']))}: {n['text']}" for n in summaries))
+        if notes:
+            parts.append("Other things you remember that might matter now:\n" + "\n".join(f"- {n['text']}" for n in notes))
+        if recalled:
+            lines = []
+            for window in recalled:
+                when = time.strftime('%d %b', time.localtime(window[0]['t']))
+                lines.append(f"({when}) " + " / ".join(
+                    f"{CFG.OWNER_NAME if m['who'] == 'owner' else 'you'}: {m['text'][:160]}" for m in window))
+            parts.append("Bits of older conversations that came to mind:\n" + "\n".join(f"- {l}" for l in lines))
+        return "\n\n".join(parts) or f"You don't know much about {CFG.OWNER_NAME} yet. Be curious!"
+
+    async def chat(self, mood_line, memory, history, text, asleep):
+        """A real conversation turn: plain text, focused on what was just said."""
+        sys_prompt = (
+            f"{self.system()}\n\n"
+            f"HOW TO TALK WITH {CFG.OWNER_NAME.upper()}:\n"
+            f"- {CFG.OWNER_NAME} is your favourite person. Respond to what they actually said first: "
+            f"answer their question, react to their news, notice how they seem.\n"
+            f"- Be warm and genuinely interested. Often ask them something back, or bring up something "
+            f"you remember about them when it fits naturally. Don't change the subject to yourself.\n"
+            f"- Talk like a friend: 1-4 short sentences, no lists, no narrating actions in every line "
+            f"(an occasional *flutter* is fine).\n"
+            f"- Use your memories naturally; never invent memories you don't have. If you don't remember "
+            f"something, say so kindly and ask.\n"
+            f"- Only ask for something (a book, a toy, food...) if it fits the conversation. If you do, end with "
+            f"a line exactly like: WANT: <food|book|toy|plant|lamp|decoration> | <the specific thing>\n\n"
+            f"RIGHT NOW: {mood_line}" + (" You were asleep and this woke you up, so you're a bit drowsy." if asleep else "")
+            + f"\n\nYOUR MEMORIES:\n{memory}")
+        msgs = [{"role": "system", "content": sys_prompt}]
+        for m in history[-16:]:
+            msgs.append({"role": "user" if m["who"] == "owner" else "assistant", "content": m["text"]})
+        msgs.append({"role": "user", "content": text + " /no_think"})
         try:
-            d = await self._call(prompt, history=hist)
-            req = d.get("request")
-            return str(d.get("reply") or "...").strip(), req if isinstance(req, dict) and req.get("item") else None
-        except Exception:
-            if not self.connected:  # no brain set up: Pip can't talk, so it answers in noises, honestly
-                return random.choice(["*happy little chirp*", "*tilts head and blinks at you*", "*hoot?*",
-                                      "*fluffs up its feathers*"]), None
-            return random.choice(["*blinks at you* ...my head feels foggy right now.",
-                                  "mm? sorry, I can't think straight at the moment.",
-                                  "*hums* words are hard today."]), None
+            model = await self._model()
+            payload = {"model": model, "messages": msgs, "temperature": 0.8, "max_tokens": 900}
+            base = getattr(self, "base_url", CFG.LLM_BASE_URL)
+            if ":11434" in base:
+                payload["think"] = False
+            if not CFG.LLM_ENABLED or not self.connected:
+                raise RuntimeError("no brain connected")
+            reply = await self._post(base, payload, json_mode=False)
+            self.status, self.last_error = "ok", ""
+        except Exception as e:
+            if self.connected:
+                self.status, self.last_error = "error", f"{type(e).__name__}: {e}"[:300]
+                return random.choice(["*blinks at you* ...sorry, my head's a bit foggy right now. say that again?",
+                                      "mm, I lost my thought there. what were you saying?"]), None
+            return random.choice(["*happy little chirp*", "*tilts head and blinks at you*", "*hoot?*",
+                                  "*fluffs up its feathers*"]), None
+        want = None
+        m = re.search(r"^\s*WANT:\s*([a-z]+)\s*\|\s*(.+)$", reply, flags=re.M | re.I)
+        if m:
+            want = {"kind": m.group(1).lower(), "item": m.group(2).strip()[:60]}
+            reply = (reply[:m.start()] + reply[m.end():]).strip()
+        reply = re.sub(r"^\s*(Pip|{0}):\s*".format(re.escape(CFG.CREATURE_NAME)), "", reply).strip()
+        return reply or "*happy hoot*", want
+
+    async def remember_conversation(self, lines, known):
+        """After a chat goes quiet: decide what's worth remembering. Returns (facts, summary)."""
+        convo = "\n".join(f"{CFG.OWNER_NAME if m['who'] == 'owner' else 'You'}: {m['text']}" for m in lines)
+        already = "\n".join(f"- {n['text']}" for n in known) or "- nothing yet"
+        prompt = (f"Here is a conversation you just had with {CFG.OWNER_NAME}:\n\n{convo}\n\n"
+                  f"Things you already know about them:\n{already}\n\n"
+                  f"What do you want to remember? Reply as JSON: "
+                  f'{{"facts": ["new, specific facts about {CFG.OWNER_NAME} (likes, plans, people, feelings, events), '
+                  f'written as short notes, only what they actually said"], '
+                  f'"summary": "one sentence about what you talked about, from your point of view"}}')
+        d = await self._call(prompt, max_tokens=400)
+        facts = [f for f in d.get("facts", []) if isinstance(f, str)][:6]
+        return facts, str(d.get("summary") or "").strip()
+
+    async def greet(self, mood_line, memory, minutes_away):
+        prompt = (f"RIGHT NOW: {mood_line}\n\nYOUR MEMORIES:\n{memory}\n\n"
+                  f"{CFG.OWNER_NAME} just came back after about {minutes_away} minutes away. Greet them warmly in "
+                  f"1-2 short sentences. If it fits, mention something you remember about them or what you did "
+                  f"while they were gone.")
+        return await self._call(prompt, json_mode=False, max_tokens=200)
 
     async def request(self, context, want):
         prompt = (f"{context}\n\nYou want to ask {CFG.OWNER_NAME} for something: a {want}. "

@@ -22,8 +22,15 @@ Pip's brain runs **on your own computer** (or on your own Ollama). What you say 
 sent to Anthropic, the developer, or anyone else.
 
 ## What it stores, and where
-- `%APPDATA%\PipCottage`: Pip's life (`world.json`: memories, diary, chats), personality
-  (`soul.md`), and your choices (`prefs.json`, `brain.json`, `settings.json`).
+- `%APPDATA%\PipCottage`: Pip's life (`world.json`), personality (`soul.md`), your choices
+  (`prefs.json`, `brain.json`, `settings.json`), and Pip's memory of you:
+  - `chats\`: every message you and Pip have exchanged, one file per month, so Pip can remember
+    past conversations;
+  - `notes.json`: short notes Pip writes after you chat (facts you've told it, what you talked
+    about). You can read every note in the **memories** tab and delete any of them;
+  - `backups\`: a copy after each memory write (the last 20 of each file plus one per day for 30
+    days), so a damaged file can be restored automatically. Damaged files are kept as
+    `*.damaged-*.json`, never silently thrown away.
 - `%LOCALAPPDATA%\PipCottage`: the downloaded engine and brain model.
 - Your rough location is **never stored**; it's kept in memory while the app runs.
 - If you turn on **Start with Windows**, one entry named `PipCottage` is added to your user's
