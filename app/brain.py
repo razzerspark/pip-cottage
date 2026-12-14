@@ -66,21 +66,45 @@ class Brain:
         except Exception as e:
             self.status, self.last_error = "error", f"{type(e).__name__}: {e}"[:300]
             raise
-        msgs = [{"role": "system", "content": self.system()}] + (history or []) + [{"role": "user", "content": user}]
+        # Qwen3-style models think out loud unless told not to; ask in the user turn too, where they listen best.
+        msgs = [{"role": "system", "content": self.system()}] + (history or []) + \
+               [{"role": "user", "content": user + " /no_think"}]
         payload = {"model": model, "messages": msgs, "temperature": 0.9, "max_tokens": max_tokens * 4}
-        if json_mode:
-            payload["response_format"] = {"type": "json_object"}
+        base = getattr(self, "base_url", CFG.LLM_BASE_URL)
+        if ":11434" in base:
+            payload["think"] = False  # Ollama: skip hidden thinking (ignored by models that don't think)
         try:
-            r = await self.client.post(self.base_url.rstrip("/") + "/chat/completions", json=payload,
-                                       headers={"Authorization": f"Bearer {CFG.LLM_API_KEY}"})
-            r.raise_for_status()
-            text = r.json()["choices"][0]["message"]["content"] or ""
-            out = _parse_json(text) if json_mode else re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+            out = await self._post(base, payload, json_mode)
             self.status, self.last_error = "ok", ""
             return out
         except Exception as e:
             self.status, self.last_error = "error", f"{type(e).__name__}: {e}"[:300]
             raise
+
+    async def _post(self, base, payload, json_mode):
+        async def once(p):
+            r = await self.client.post(base.rstrip("/") + "/chat/completions", json=p,
+                                       headers={"Authorization": f"Bearer {CFG.LLM_API_KEY}"})
+            r.raise_for_status()
+            msg = r.json()["choices"][0]["message"]
+            return msg.get("content") or "", msg.get("reasoning_content") or msg.get("reasoning") or ""
+        if not json_mode:
+            text, _ = await once(payload)
+            return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+        text, thoughts = await once({**payload, "response_format": {"type": "json_object"}})
+        for candidate in (text, thoughts):  # some servers put the answer in a separate reasoning field
+            try:
+                return _parse_json(candidate)
+            except ValueError:
+                pass
+        # Empty or non-JSON answer (often the model "thought" until it ran out of room): ask once more, plainly.
+        text, thoughts = await once(payload)
+        for candidate in (text, thoughts):
+            try:
+                return _parse_json(candidate)
+            except ValueError:
+                pass
+        raise ValueError(f"no JSON in reply: {(text or thoughts)[:120]!r}")
 
     async def decide(self, context, options):
         lines = "\n".join(f"- {o['id']}: {o['desc']}" for o in options)
