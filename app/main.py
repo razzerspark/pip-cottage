@@ -430,6 +430,8 @@ async def lifespan(app):
     global brain, engine
     brain = Brain()
     brain.people = mailbox.people
+    brain.surroundings = world.context
+    world.extra_context = life_news
     world.load()
     _s = load_prefs().get("season", "auto")
     world.season_override = None if _s == "auto" else _s
@@ -514,6 +516,22 @@ async def state():
                   "weather": (engine.prefs.get("weather", False) if engine else CFG.WEATHER != "off")}
     s["version"] = VERSION
     return s
+
+
+def life_news():
+    """The post, his timeline: things in his life outside the cottage walls."""
+    out = []
+    n = len(mailbox.unread_for_pip())
+    if n:
+        out.append(f"There {'is a letter' if n == 1 else f'are {n} letters'} waiting in your mailbox that you haven't read yet.")
+    mine = [l for l in mailbox.d["letters"] if l["from"] != "pip" and l.get("read")][-2:]
+    for l in mine:
+        out.append(f"You recently read a letter from {l.get('from_name', l['from'])}.")
+    posts = timeline.d["posts"][-2:]
+    if posts:
+        out.append("You keep a little timeline (like a diary people can see). Your latest posts: "
+                   + " | ".join(p["text"][:120] for p in posts))
+    return ("\n".join(out) + "\n") if out else ""
 
 
 def mood_line(chatty=True):

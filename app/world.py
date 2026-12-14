@@ -7,7 +7,7 @@ import random
 import time
 import uuid
 
-from . import library
+from . import library, places
 from .config import CFG, now_local
 
 W, H = 12, 8          # room size in tiles
@@ -138,6 +138,7 @@ class World:
         self.weather = None  # live weather, filled in by main.fetch_weather
         self.south = False   # southern hemisphere (from the weather's rough location), flips the seasons
         self.season_override = None  # Settings → Display → Season
+        self.extra_context = None     # set by main: post, timeline and friends news
         self.mail_waiting = False    # set by main: there's unread post in the mailbox
 
     # ---------- persistence ----------
@@ -337,7 +338,10 @@ class World:
             if not a["kinds"]:
                 if self.available(name):
                     room = a.get("room")
-                    out.append({"id": name, "desc": a["label"] + (f" (in the {ROOM_NAMES[room]})" if room else "")})
+                    label = a["label"]
+                    if name == "pond" and self.season()[0] == "winter":
+                        label = "looking at the frozen pond from the dock"
+                    out.append({"id": name, "desc": label + (f" (in the {ROOM_NAMES[room]})" if room else "")})
                 continue
             for o in self.objs(*a["kinds"]):
                 if name == "eat" and o["meta"].get("food", 0) <= 0:
@@ -686,16 +690,6 @@ class World:
         d = now_local()
         n = self.c["needs"]
         words = lambda v: "very low" if v < 15 else "low" if v < 35 else "okay" if v < 65 else "high"
-        items = []
-        for o in self.s["objects"]:
-            extra = ""
-            if o["kind"] == "food_bowl":
-                extra = f" ({o['meta'].get('food', 0)} snacks left)"
-            elif o["kind"] == "bookshelf":
-                extra = " (books: " + ", ".join(f'"{b["title"]}" read {b["reads"]}x' for b in o["meta"].get("books", [])) + ")"
-            elif o["kind"] == "plant":
-                extra = " (needs water)" if o["meta"].get("water", 50) < 30 else ""
-            items.append(o["name"] + extra)
         mems = "\n".join(f"- {time.strftime('%a %H:%M', time.localtime(m['t']))}: {m['text']}"
                          for m in self.s["memories"][-12:])
         pend = ", ".join(r["item"] for r in self.pending()) or "none"
@@ -705,10 +699,11 @@ class World:
         wx = f" Outside the window: {w['desc']}, {w['temp']}°C, wind {w['wind']} km/h." if w else ""
         here = ROOM_NAMES[self.c.get("room", "living")]
         return (f"It is {d.strftime('%A %d %B, %H:%M')} ({'night' if self.is_night() else 'day'}). {SEASON_FEEL[self.season()[0]]}{wx}\n"
-                f"You're in the {here}. Your home has a living room, a kitchen and a garden.\n"
+                f"You're in the {here}.\n"
+                f"YOUR HOME:\n{places.describe(self)}\n"
                 f"Energy {words(n['energy'])}, fullness {words(n['hunger'])}, fun {words(n['fun'])}, "
                 f"company {words(n['social'])}. Mood: {self.mood()}. Currently: {doing}.\n"
-                f"In your cottage: {'; '.join(items)}.\n"
+                + (self.extra_context() if self.extra_context else "") +
                 f"Things you've asked {CFG.OWNER_NAME} for that are still pending: {pend}.\n"
                 f"Recent memories:\n{mems}")
 

@@ -61,6 +61,7 @@ class Brain:
         self.client = httpx.AsyncClient(timeout=CFG.LLM_TIMEOUT)
         self.soul = load_soul()
         self.people = lambda: ""   # set by the app: who's who in Pip's life
+        self.surroundings = None   # set by the app: where he is, what's around him, what he's done today
         self.status = "unknown"
         self.last_error = ""
         self.model_name = CFG.LLM_MODEL
@@ -246,6 +247,10 @@ class Brain:
             f"a line exactly like: WANT: <food|book|toy|plant|lamp|decoration> | <the specific thing>\n\n"
             + (f"- THEY JUST ASKED YOU TO {doing.upper()}. You're doing it right now. Say yes happily in a few words "
                f"(you can mention you're on your way). Don't add a DO line.\n" if doing else "")
+            + f"- You know your home well (it's described below). Answer questions about it from that, and never "
+            f"invent rooms, furniture, pets or people that aren't there. If you're unsure, say you'll have a look.\n"
+            + (f"\nWHERE YOU ARE AND WHAT'S AROUND YOU (for reference: only bring it up when it's relevant or "
+               f"they ask):\n{self.surroundings()}\n\n" if self.surroundings else "")
             + f"RIGHT NOW: {mood_line}" + (" You were asleep and this woke you up, so you're a bit drowsy." if asleep else "")
             + f"\n\nYOUR MEMORIES:\n{memory}")
         msgs = [{"role": "system", "content": sys_prompt}]

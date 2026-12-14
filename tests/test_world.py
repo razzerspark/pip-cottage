@@ -41,3 +41,10 @@ def test_saving_and_loading_the_world(tmp_path):
     w.save(force_backup=True)
     w2 = fresh(tmp_path)
     assert any("sunflower" in m["text"] for m in w2.s["memories"])
+
+
+def test_pip_knows_his_home(tmp_path):
+    ctx = fresh(tmp_path).context()
+    for thing in ("KITCHEN", "GARDEN", "fridge", "pond", "campfire", "greenhouse", "mailbox", "rug"):
+        assert thing in ctx
+    assert "Bed" not in ctx and "Desk" not in ctx   # the art has a rug and a side table
