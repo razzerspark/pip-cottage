@@ -72,9 +72,14 @@ def timeline_event(what, detail=""):
     timeline.event(what, detail)
 
 
+BEHIND_THE_SCENES = ("thought about our chat", "wrote down", "looked up", "looking up", "everything went dark", "slightly different",
+                     "heard about someone new", "asked ", "the weather outside changed", "woke up because", "muddled feeling")
+
+
 async def maybe_post(now, force=False, photo=None):
-    """Now and then Pip posts about his day, from what he really did since his last post."""
-    since = [m for m in world.s["memories"] if m["t"] > timeline.d["last_post"]]
+    """Now and then Pip posts about ONE thing he really did since his last post."""
+    since = [m for m in world.s["memories"] if m["t"] > timeline.d["last_post"]
+             and not any(b in m["text"].lower() for b in BEHIND_THE_SCENES)]
     events = timeline.d["events"]
     if not since and not events and not force:
         timeline.skip(now)
@@ -84,18 +89,19 @@ async def maybe_post(now, force=False, photo=None):
         return
     season = world.season()[0]
     text = ""
-    if CFG.LLM_ENABLED and brain.connected:
-        did = "\n".join(f"- {m['text']}" for m in since[-8:])
-        ev = "\n".join(f"- {e['what']}: {e['detail']}" for e in events)
+    # pick one moment worth sharing: a letter or a harvest first, otherwise something recent
+    topic = (f"{events[-1]['what']}: {events[-1]['detail']}" if events else random.choice(since[-4:])["text"] if since else "")
+    if CFG.LLM_ENABLED and brain.connected and topic:
         try:
             text = (await brain._call(
-                f"Write a short post for your own little social media page about your day (max 220 characters). "
-                f"Only about things you really did:\n{did}\n{ev}\nIt's {season}. First person, cosy, a bit funny if it fits, "
-                f"at most one emoji, no hashtags, don't mention {CFG.OWNER_NAME} by name. Write only the post.",
-                json_mode=False, max_tokens=90)).strip().strip('"')
+                f"Write a short post for your own little social media page (max 200 characters) about just this one "
+                f"thing that happened today: {topic}\nIt's {season}. One or two natural sentences in first person, like a "
+                f"real post: how it felt or a funny detail. Don't list other things. At most one emoji, no hashtags, "
+                f"don't mention {CFG.OWNER_NAME} by name. Write only the post.",
+                json_mode=False, max_tokens=80)).strip().strip('"')
         except Exception:
             text = ""
-    text = text or fallback_post(since)
+    text = text or fallback_post([{"text": topic}] if topic else since)
     timeline.name = CFG.CREATURE_NAME
     timeline.add(text, season, world.c.get("room", "living"), want_photo=random.random() < 0.5 if photo is None else photo)
 chatlog = ChatLog(store)
@@ -539,6 +545,9 @@ async def chat(body: ChatIn):
         raise HTTPException(400, "empty")
     act = world.c["action"]
     asleep = bool(act and act["type"] == "sleep" and act["phase"] == "do")
+    if asleep:  # talking to him wakes him up, like it would
+        world.c["action"] = None
+        world.remember(f"woke up because {CFG.OWNER_NAME} was talking to me.")
     world.start_chatting()
     # "go to the garden", "watch some TV": he does it straight away, without waiting on the brain
     asked = intent.parse(text, CFG.CREATURE_NAME, body.view if body.view in ("living", "kitchen", "garden") else None)

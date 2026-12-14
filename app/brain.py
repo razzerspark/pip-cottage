@@ -254,8 +254,7 @@ class Brain:
                 self.status, self.last_error = "error", f"{type(e).__name__}: {e}"[:300]
                 return random.choice(["*blinks at you* ...sorry, my head's a bit foggy right now. say that again?",
                                       "mm, I lost my thought there. what were you saying?"]), None
-            return random.choice(["*happy little chirp*", "*tilts head and blinks at you*", "*hoot?*",
-                                  "*fluffs up its feathers*"]), None
+            return random.choice(["hoo!", "hoo?", "hoo hoo!", "chirp!"]), None
         do = None
         dm = re.search(r"^\s*DO:\s*([a-z_]+)\s*$", reply, flags=re.M | re.I)
         if dm:
@@ -280,7 +279,7 @@ class Brain:
             parts = re.split(r"(?<=[.!?])\s+", reply)
             reply = " ".join(parts[:2]).strip()
         self.last_lookup = lookup
-        return reply or "*happy hoot*", want
+        return reply or random.choice(["hoo!", "hoo hoo!", "mm-hm!"]), want
 
     async def tell_findings(self, question, findings, chatty):
         if not findings:
@@ -292,7 +291,8 @@ class Brain:
                       f"\n\nTell them what you found in your own words, accurately, without adding facts that aren't "
                       f"above. Mention where it came from (e.g. 'Wikipedia says...'). "
                       + ("Be excited about it, 2-5 sentences." if chatty else "Keep it to 1-2 sentences."))
-        return await self._call(prompt, json_mode=False, max_tokens=500)
+        text = await self._call(prompt + " Put titles in 'quotes', never asterisks.", json_mode=False, max_tokens=500)
+        return re.sub(r"\*([^*\n]{1,120})\*", lambda m: f'"{m.group(1).strip()}"' if _looks_like_title(m.group(1)) else m.group(1), text)
 
     async def remember_conversation(self, lines, known):
         """After a chat goes quiet: decide what's worth remembering. Returns (facts, summary)."""

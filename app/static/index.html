@@ -82,7 +82,11 @@
   .letter .peek { color:var(--dim); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .letter .paper { white-space:pre-wrap; background:#f3e8cf; color:#3a2a1a; border-radius:6px; padding:12px; margin-top:6px; font-family:Georgia, serif; line-height:1.5; }
   .letter .react { font-size:12px; color:var(--dim); margin-top:5px; font-style:italic; }
-  .friend { display:flex; gap:10px; padding:6px 0; border-bottom:1px solid var(--line); } .friend .ff { flex:1; }
+  .friend { display:flex; gap:10px; padding:8px; margin-top:8px; border:1px solid var(--line); border-radius:10px; } .friend .ff { flex:1; }
+  .faces { display:flex; gap:8px; flex-wrap:wrap; }
+  .face { width:52px; height:52px; padding:0; border-radius:12px; border:2px solid var(--line); background:#2b2238; cursor:pointer; overflow:hidden; color:var(--text); font:inherit; font-size:20px; }
+  .face img { width:100%; height:100%; image-rendering:pixelated; display:block; } .face.on, .face:hover { border-color:var(--acc); }
+  .btns button { flex:none; border:0; border-radius:6px; padding:6px 12px; cursor:pointer; font:inherit; }
   .addf summary { cursor:pointer; color:var(--acc); margin:10px 0; }
   .presets { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:8px; }
   .preset { text-align:left; background:#151120; border:1px solid var(--line); border-radius:10px; padding:9px 10px; color:var(--text); font:inherit; cursor:pointer; }
@@ -295,17 +299,16 @@ const R = {
     walk: {x1: 70, x2: 1385, y1: 490, y2: 1025},
     zones: [{x1: 1115, x2: 1400, y1: 630, y2: 785},   // side table + book pile
             {x1: 190, x2: 325, y1: 805, y2: 900}],    // food bowl
-    spots: { eat: {x: 360, y: 884}, watch: {x: 521, y: 612}, read: {x: 1078, y: 768}, listen: {x: 1345, y: 530},
+    spots: { eat: {x: 360, y: 884}, watch: {x: 521, y: 612}, read: {x: 1135, y: 512}, listen: {x: 1345, y: 530},
              gaze: {x: 700, y: 505}, water: {x: 905, y: 505}, draw: {x: 1290, y: 846}, sleep: {x: 720, y: 690} },
-    doors: { kitchen: {inside: {x: 80, y: 700}, outside: {x: -90, y: 700}},
+    doors: { kitchen: {inside: {x: 1365, y: 905}, outside: {x: 1540, y: 905}},   // the kitchen is through the right-hand side
              garden:  {inside: {x: 720, y: 1020}, outside: {x: 720, y: 1180}} } },
   kitchen: { name: 'Kitchen', img: img('static/kitchen.webp'), w: 1536, h: 1024, scale: 2.2,
     walk: {x1: 75, x2: 1480, y1: 565, y2: 945},
     zones: [{x1: 478, x2: 1042, y1: 628, y2: 858},    // dining table + both chairs
-            {x1: 1262, x2: 1500, y1: 550, y2: 772},   // glass-front cabinet
             {x1: 195, x2: 322, y1: 852, y2: 932}],    // food bowl
     spots: { cocoa: {x: 1150, y: 588}, fridge: {x: 268, y: 590}, wash: {x: 528, y: 588}, cook: {x: 922, y: 592}, coffee: {x: 1150, y: 588},
-             dine: {x: 760, y: 912}, eat: {x: 362, y: 905} },
+             dine: {x: 545, y: 888}, eat: {x: 362, y: 905} },
     doors: { living: {inside: {x: 105, y: 790}, outside: {x: -90, y: 790}} } },
   garden: { name: 'Garden', img: img('static/garden.webp'), w: 1536, h: 1024, scale: 1.9,
     walk: {x1: 60, x2: 1480, y1: 382, y2: 866},
@@ -550,6 +553,13 @@ function stepWalker(c, t){
   walker.fade = nearFadeDoor ? Math.max(0, walker.fade - dt * 4) : Math.min(1, walker.fade + dt * 3);
 }
 
+const DO = {key: '', since: 0};
+function doingFor(c, t){                                  // seconds since he arrived and started what he's doing
+  const doing = c.phase === 'do' && !walker.path.length && walker.room === c.room;
+  const key = doing ? `${c.action}|${c.room}|${c.seed}` : '';
+  if (key !== DO.key){ DO.key = key; DO.since = t; }
+  return doing ? (t - DO.since) / 1000 : 0;
+}
 function spriteName(c, t){
   const asleep = c.action === 'sleep' && c.phase === 'do' && walker.room === c.room && !walker.path.length;
   if (walker.moving){
@@ -563,13 +573,14 @@ function spriteName(c, t){
   if (doing && ['eat','dine'].includes(c.action)) return 'pip_eating';
   if (doing && ['water','tend'].includes(c.action)) return 'pip_watering';
   if (doing && c.action === 'draw') return 'pip_drawing';
-  if (doing && ['coffee','cocoa'].includes(c.action)) return 'pip_holding_mug';
+  if (doing && ['coffee','cocoa'].includes(c.action)) return doingFor(c, t) < 22 ? 'walking_up_01' : 'pip_holding_mug';   // makes it, then drinks it
   if (doing && c.action === 'rake') return 'pip_raking';
   if (doing && c.action === 'mail') return 'pip_reading_letter';
   if (doing && c.action === 'plant') return 'pip_watering';
   if (c.phase === 'ponder' || c.action === 'think' || (doing && c.action === 'greenhouse')) return 'thinking';
   if (doing && c.action === 'read') return 'reading';
-  if (doing && ['watch','campfire','stargaze'].includes(c.action)) return 'watching_tv';
+  if (doing && c.action === 'watch') return 'walking_up_01';            // sat facing the TV
+  if (doing && ['campfire','stargaze'].includes(c.action)) return 'watching_tv';
   if (doing && c.action === 'listen') return 'listening_to_music';
   if ((doing && c.action === 'play') || (recent < 4 && /!/.test(c.thought || '')) || (c.mood === 'delighted' && (t/1000 % 14) < 1.5)) return 'delighted';
   if (doing && ['gaze','admire','pond','bees','flowers','fridge','cook','wash'].includes(c.action)) return 'curious';
@@ -585,12 +596,17 @@ function drawSpriteFor(c, t){
   const busyHands = ['eat','dine','wash','cook'].some(a => doingHere(c, a));
   const bob = walker.moving ? 0 : busyHands ? Math.round(Math.max(0, Math.sin(t/170)) * 6)    // pecking / busy
     : (asleep ? Math.sin(t/900) * 1.5 : Math.round(Math.sin(t/650) * 1.2));
-  const fx = walker.x, fy = walker.y;
+  let fx = walker.x, fy = walker.y;
+  if (doingHere(c, 'dine') && view === 'kitchen'){       // hops up onto the left chair like a bird, and sits to eat
+    const k = Math.min(1, doingFor(c, t) / .55), seat = {x: 556, y: 742};
+    fx = fx + (seat.x - fx) * k; fy = fy + (seat.y - fy) * k - Math.sin(k * Math.PI) * 70;
+  }
   g.save(); g.globalAlpha = walker.fade;
   g.fillStyle = 'rgba(45,22,10,.28)'; g.beginPath(); g.ellipse(fx, fy - 2, (asleep ? 21 : 14.5) * SC, (asleep ? 3.6 : 3.2) * SC, 0, 0, 7); g.fill();
   g.translate(fx, fy - m.bottom * SC + bob);
   if (walker.moving && walker.face < 0 && name.startsWith('walking_right')) g.scale(-1, 1);
   g.drawImage(s, -m.feet_x * SC, 0, 64 * SC, 64 * SC);
+  if (season() === 'winter' || wxKind() === 'snow') drawHat(name, s, SC, m);
   g.restore();
   const top = fy - (m.bottom - 8) * SC;
   if (name === 'pip_holding_mug'){                       // steam from his cocoa, drawn here so it moves
@@ -600,6 +616,26 @@ function drawSpriteFor(c, t){
     g.globalAlpha = 1 - (k%1)*.6; g.fillText('z', fx + 20 * SC + k*10, fy - 36 * SC - k*16); g.globalAlpha = 1; }
   if (c.phase === 'ponder'){ g.fillStyle = '#fff'; g.font = 'bold 30px monospace'; g.fillText('...', fx + 16 * SC, top + 10); }
   return {cx: fx, top, asleep};
+}
+// a little red woolly hat for winter, sitting between his ear tufts
+const HEAD = {};
+function headOf(name, s){
+  if (HEAD[name] !== undefined) return HEAD[name];
+  try { const o = document.createElement('canvas'); o.width = o.height = 64; const x = o.getContext('2d'); x.drawImage(s, 0, 0);
+        const d = x.getImageData(0, 0, 64, 64).data; let top = 64;
+        for (let y = 0; y < 64 && top === 64; y++) for (let i = 0; i < 64; i++) if (d[(y * 64 + i) * 4 + 3] > 200){ top = y; break; }
+        HEAD[name] = top < 64 ? top : 11; } catch(e){ HEAD[name] = 11; }
+  return HEAD[name];
+}
+function drawHat(name, s, SC, m){
+  const top = headOf(name, s) + 4, cx = 31.5 - m.feet_x;   // the crown of his head, just below the tufts
+  const P = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect((cx + x) * SC, (top + y) * SC, w * SC, h * SC); };
+  const red = '#c93c3c', dark = '#a12f33', band = '#f1ebe0';
+  P(-3, -9, 6, 4, band); P(-2, -10, 4, 1, band);             // pom-pom
+  P(-4, -5, 8, 1, red); P(-6, -4, 12, 1, red); P(-8, -3, 16, 1, red); P(-9, -2, 18, 4, red);
+  P(4, -4, 2, 1, dark); P(6, -3, 2, 1, dark); P(7, -2, 2, 4, dark);
+  for (let i = -8; i < 9; i += 4) P(i, -1, 2, 2, dark);         // a knitted stripe
+  P(-10, 2, 20, 3, band); P(-10, 4, 20, 1, '#d8cfc0');          // the turned-up band
 }
 function bubble(text, cx, top, alpha){
   g.save(); g.globalAlpha = alpha; g.font = '36px ui-monospace, Consolas, monospace';
@@ -921,6 +957,7 @@ function render(){
       `<div style="color:var(--dim)">${S.name} hasn't talked to anyone yet. Say hello.</div>`;
     log.scrollTop = log.scrollHeight; lastChatLen = chatKey;
   }
+  if (S.mail){ if (lastUnread !== null && S.mail.unread_pip > lastUnread) sndHoot(); lastUnread = S.mail.unread_pip; }
   const mn = document.getElementById('mailn'), mu = S.mail ? S.mail.unread_owner : 0;
   mn.style.display = mu ? '' : 'none'; mn.textContent = mu;
   if (tab === 'mail' && S.mail && S.mail.unread_owner + S.mail.unread_pip * 100 !== lastMailKey) renderMail();
@@ -1184,7 +1221,10 @@ function drawMenu(){
   if (vol){ vol.oninput = () => { sndInit(); SND.vol = +vol.value; document.getElementById('s-volv').textContent = vol.value + '%'; sndApply(); };
             vol.onchange = () => setPref({volume: +vol.value}); }
   const sel = (id, key) => { const el = document.getElementById(id); if (el) el.onchange = () => setPref({[key]: el.value}); };
-  sel('s-win', 'window'); sel('s-season', 'season');
+  sel('s-win', 'window');
+  const ss = document.getElementById('s-season');
+  if (ss) ss.onchange = async () => { await post('api/settings', {season: ss.value});
+    try { sessionStorage.setItem('pip-skip-title', '1'); } catch(e) {} location.reload(); };
   const btn = (id, f) => { const el = document.getElementById(id); if (el) el.onclick = f; };
   btn('s-names', () => setPref({creature_name: document.getElementById('s-cn').value, owner_name: document.getElementById('s-on').value}));
   if (document.getElementById('presets')) getJSON('api/personalities').then(d => {
@@ -1321,7 +1361,7 @@ const HOT = {
     {a: 'draw', l: 'draw something at the little table', x1: 1200, y1: 596, x2: 1388, y2: 762},
     {a: 'eat', room: 'living', l: 'have a snack', x1: 196, y1: 816, x2: 314, y2: 898},
     {a: 'sleep', l: 'have a nap on the rug', x1: 432, y1: 492, x2: 1002, y2: 790},
-    {a: 'visit:kitchen', l: 'go to the kitchen', x1: 0, y1: 560, x2: 80, y2: 840},
+    {a: 'visit:kitchen', l: 'go to the kitchen', x1: 1372, y1: 820, x2: 1448, y2: 1000},
     {a: 'visit:garden', l: 'go out to the garden', x1: 600, y1: 1000, x2: 840, y2: 1086},
   ],
   kitchen: [
@@ -1489,6 +1529,19 @@ function due(k, min, max){                       // random-but-natural timing fo
   if (SND.next[k] > now + .05) return null;
   const at = Math.max(SND.next[k], now); SND.next[k] = at + min + Math.random() * (max - min); return at;
 }
+function sndHoot(){                                       // a happy little owl "hoo-hoo!"
+  sndInit(); if (!live()) return;
+  const c = SND.ctx, t = c.currentTime + .05;
+  [[0, 520, 470, .26], [.34, 560, 500, .34]].forEach(([d, f0, f1, len]) => {
+    const o = c.createOscillator(), v = c.createOscillator(), vg = c.createGain(), g2 = c.createGain(), lp = c.createBiquadFilter();
+    o.type = 'sine'; o.frequency.setValueAtTime(f0, t + d); o.frequency.exponentialRampToValueAtTime(f1, t + d + len);
+    v.frequency.value = 7; vg.gain.value = 6; v.connect(vg); vg.connect(o.frequency);
+    lp.type = 'lowpass'; lp.frequency.value = 1600;
+    g2.gain.setValueAtTime(0, t + d); g2.gain.linearRampToValueAtTime(.16, t + d + .05); g2.gain.exponentialRampToValueAtTime(.0001, t + d + len);
+    o.connect(lp); lp.connect(g2); g2.connect(SND.out); o.start(t + d); v.start(t + d); o.stop(t + d + len + .05); v.stop(t + d + len + .05);
+  });
+}
+let lastUnread = null;
 function sndClick(){ sndInit(); if (!live()) return; const t = SND.ctx.currentTime; blip(t, 520, 880, .09, .12); }
 function sndStep(){
   if (!live() || walker.room !== view) return;
@@ -1605,7 +1658,8 @@ function splashTick(t){
   if ((loaded >= 1 && S && brainReady && waited > 1.4) || (S && waited > 15)){
     SPLASH.done = true; SPLASH.el.classList.add('gone'); setTimeout(() => SPLASH.el.remove(), 800);
     const firstRun = S.setup && ['needs_setup', 'downloading'].includes(S.setup.status);
-    if (!firstRun) showTitle().catch(() => {});
+    let skip = false; try { skip = sessionStorage.getItem('pip-skip-title') === '1'; sessionStorage.removeItem('pip-skip-title'); } catch(e) {}
+    if (!firstRun && !skip) showTitle().catch(() => {});
     return;
   }
   requestAnimationFrame(splashTick);
@@ -1654,7 +1708,7 @@ async function runChecks(id){
 }
 
 // ---------- the mailbox: letters, writing to Pip, and Pip's friends ----------
-let MAIL = null, lastMailKey = -1, openLetter = null, editFriend = null;
+let MAIL = null, lastMailKey = -1, openLetter = null, editFriend = null, openFriend = null;
 const portrait = (who) => {
   if (who === 'owner') return '';
   if (who === 'pip') return 'static/art/pip_avatar.png';
@@ -1675,7 +1729,9 @@ async function renderMail(){
         ${open ? `<div class="paper">${esc(l.body)}</div>${l.reaction ? `<div class="react">${name}: “${esc(l.reaction)}”</div>` : (l.to === 'pip' && !l.read_by_pip ? `<div class="react">${name} hasn't opened this yet.</div>` : '')}`
                : `<div class="peek">${esc(l.body.slice(0, 90))}${l.body.length > 90 ? '…' : ''}</div>`}</div></div>`;
   }).join('') || `<p style="color:var(--dim)">No post yet. Letters arrive now and then; the flag on the mailbox in the garden goes up when there's something for ${name}.</p>`;
-  const friends = MAIL.cast.map(c => editFriend === c.id ? `
+  const friends = `<div class="faces">${MAIL.cast.map(c => `<button class="face ${openFriend === c.id ? 'on' : ''}" title="${esc(c.name)}" onclick="openFriend = openFriend === '${c.id}' ? null : '${c.id}'; renderMail()">
+      ${c.portrait ? `<img src="static/art/${c.portrait}" alt="">` : `<span>${esc(c.name[0] || '?')}</span>`}</button>`).join('')}</div>` +
+    MAIL.cast.filter(c => c.id === openFriend || c.id === editFriend).map(c => editFriend === c.id ? `
     <div class="friend"><div class="ff"><input id="ef-name" value="${esc(c.name)}" maxlength="30"><input id="ef-who" value="${esc(c.who)}" maxlength="120" placeholder="who they are">
       <textarea id="ef-det" maxlength="400" placeholder="a few harmless details">${esc(c.details || '')}</textarea>
       <div class="btns"><button class="yes" onclick="saveFriend('${c.id}')">save</button><button class="no" onclick="editFriend=null;renderMail()">cancel</button></div></div></div>` : `
