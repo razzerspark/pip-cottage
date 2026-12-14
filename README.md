@@ -46,6 +46,15 @@ He cooks, gardens, watches TV, sits by the campfire, and remembers you.</p>
 
 > They write to Pip through his mailbox. Their letters are fiction, part of Pip's story. You can also add a friend of your own to Pip's world (Mail → Add a friend): they're built only from what you type there, and you can change or remove them any time.
 
+## 🎭 Choose Pip's personality
+
+Pick one in **Settings → Pip & you** or when you start a **New game**: Cosy, Cheeky, Dreamy poet, Shy bookworm,
+Adventurer, or Grumpy but sweet. Every saved Pip keeps his own.
+
+**Or design your own with any AI.** Paste [this prompt](docs/make-your-own-pip.md) into ChatGPT, Claude or any
+AI chat. It asks you a few fun questions and writes Pip's personality, which you paste into Settings (the same
+prompt is in the app, with a Copy button).
+
 ## ⬇ Get Pip in 3 steps
 
 1. Download **PipCottage.exe** from the [latest release](https://github.com/razzerspark/pip-cottage/releases/latest).

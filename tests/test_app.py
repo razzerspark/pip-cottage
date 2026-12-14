@@ -28,3 +28,15 @@ def test_mail_friends_saves_and_timeline():
         assert any("blue kite" in m["text"] for m in state["chat"])
         assert len(c.get("/api/mail").json()["letters"]) >= 2
         assert c.get("/api/saves").json()["current"]["id"] == first
+
+
+def test_each_pip_keeps_his_own_personality():
+    with TestClient(app) as c:
+        first = c.get("/api/saves").json()["current"]["id"]
+        assert c.post("/api/personality", json={"preset": "dreamy"}).json()["ok"]
+        assert "dreamy" in c.get("/api/settings").json()["soul"]
+        assert c.post("/api/saves/new", json={"personality": "grumpy", "name": "Grumble"}).json()["ok"]
+        assert "grumpy" in c.get("/api/settings").json()["soul"]
+        assert c.post(f"/api/saves/load/{first}", json={}).json()["ok"]
+        assert "dreamy" in c.get("/api/settings").json()["soul"]
+        assert c.get("/api/personalities").json()["prompt"].startswith("I'm setting up Pip's Cottage")

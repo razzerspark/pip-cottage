@@ -84,6 +84,10 @@
   .letter .react { font-size:12px; color:var(--dim); margin-top:5px; font-style:italic; }
   .friend { display:flex; gap:10px; padding:6px 0; border-bottom:1px solid var(--line); } .friend .ff { flex:1; }
   .addf summary { cursor:pointer; color:var(--acc); margin:10px 0; }
+  .presets { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:8px; }
+  .preset { text-align:left; background:#151120; border:1px solid var(--line); border-radius:10px; padding:9px 10px; color:var(--text); font:inherit; cursor:pointer; }
+  .preset:hover, .preset.on { border-color:var(--acc); } .preset.on { background:#2a2238; } .preset small { display:block; color:var(--dim); font-size:11px; margin-top:2px; }
+  .design summary { cursor:pointer; color:var(--acc); margin:10px 0; }
   .bigbar { height:12px; background:#151120; border-radius:6px; overflow:hidden; margin:10px 0 4px; }
   .bigbar span { display:block; height:100%; width:0; background:var(--acc); transition:width .5s; }
   .row { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
@@ -1136,8 +1140,15 @@ function drawMenu(){
     <div class="row"><button class="go" id="s-names">Save names</button></div>
     <div class="set"><div class="what">Describe his actions<small>On: ${esc(S.name)} sometimes adds little actions like *flutters*. Off: he just talks.</small></div>${sw('s-act', SET.describe_actions)}</div>
     <div class="set"><div class="what">Chatterbox mode<small>On: ${esc(S.name)} gets excited and goes off on happy little tangents about its shows, books and thoughts. Off: short replies that just answer you.</small></div>${sw('s-chat', SET.chatterbox)}</div>
-    <h3 style="margin:18px 0 6px">Personality (soul)</h3>
-    <p style="color:var(--dim);margin:0 0 6px">This is what ${esc(S.name)} reads to know who it is. Change it however you like.</p>
+    <h3 style="margin:18px 0 6px">Personality</h3>
+    <p style="color:var(--dim);margin:0 0 6px">Pick one, or write your own below. Each saved Pip keeps his own personality.</p>
+    <div class="presets" id="presets">Loading…</div>
+    <details class="design"><summary>Design your own with any AI (ChatGPT, Claude…)</summary>
+      <p style="color:var(--dim)">Copy this prompt into any AI chat. It asks you a few fun questions, then writes ${esc(S.name)}'s personality.
+        Paste what it gives you into the box below and click <b>Save personality</b>.</p>
+      <textarea class="soul" id="design-prompt" readonly style="min-height:120px"></textarea>
+      <div class="row"><button class="go" id="copy-prompt">Copy the prompt</button><span id="copied" style="color:var(--dim)"></span></div></details>
+    <h3 style="margin:14px 0 6px">${esc(S.name)}'s personality, as he reads it</h3>
     <textarea class="soul" id="s-soul">${esc(SET.soul)}</textarea>
     <div class="row"><button class="go" id="s-soulsave">Save personality</button><button class="ghost" id="s-soulreset">Reset to default</button></div>`;
   if (setTab === 'brain') { setTimeout(refreshOllama, 0);
@@ -1176,6 +1187,17 @@ function drawMenu(){
   sel('s-win', 'window'); sel('s-season', 'season');
   const btn = (id, f) => { const el = document.getElementById(id); if (el) el.onclick = f; };
   btn('s-names', () => setPref({creature_name: document.getElementById('s-cn').value, owner_name: document.getElementById('s-on').value}));
+  if (document.getElementById('presets')) getJSON('api/personalities').then(d => {
+    const box = document.getElementById('presets'); if (!box) return;
+    box.innerHTML = d.presets.map(p => `<button class="preset" data-p="${p.id}"><b>${esc(p.name)}</b><small>${esc(p.blurb)}</small></button>`).join('');
+    box.querySelectorAll('.preset').forEach(b => b.onclick = async () => { await post('api/personality', {preset: b.dataset.p}); openMenu('settings'); });
+    document.getElementById('design-prompt').value = d.prompt;
+    document.getElementById('copy-prompt').onclick = async () => {
+      const t = document.getElementById('design-prompt'); t.select();
+      try { await navigator.clipboard.writeText(t.value); } catch(e) { document.execCommand('copy'); }
+      document.getElementById('copied').textContent = 'Copied!';
+    };
+  });
   btn('s-soulsave', async () => { await post('api/settings/soul', {text: document.getElementById('s-soul').value}); openMenu('settings'); });
   btn('s-soulreset', async () => { await post('api/settings/soul', {text: ''}); openMenu('settings'); });
   btn('s-change', async () => { await post('api/brain/change', {}); closeMenu(); setupDrawn=''; });
@@ -1746,10 +1768,21 @@ async function showTitle(view = 'main'){
       <p>A brand-new Pip wakes up in the cottage with no memories, no letters and no posts: a whole new story.</p>
       <p class="safe">Your current ${name} isn't deleted. He's saved, and you can go back to him any time from <b>Load game</b>.</p>
       <input id="newname" maxlength="24" placeholder="name your new Pip (optional)" value="">
+      <p style="margin:12px 0 4px">His personality:</p><div class="presets" id="newpresets"></div>
+      <details class="design" id="newown"><summary>…or use one you designed with an AI</summary>
+        <p>Copy the prompt from <b>Settings → Pip &amp; you → Design your own</b> into any AI chat, then paste the result here.</p>
+        <textarea class="soul" id="newsoul" style="min-height:110px" placeholder="paste the personality here"></textarea></details>
       <div class="trow"><button class="primary" id="newgo">Start a new story</button><button onclick="showTitle()">Back</button></div>`;
+    let chosen = 'cosy';
+    getJSON('api/personalities').then(d => {
+      const box = document.getElementById('newpresets');
+      box.innerHTML = d.presets.map(p => `<button class="preset ${p.id === chosen ? 'on' : ''}" data-p="${p.id}"><b>${esc(p.name)}</b><small>${esc(p.blurb)}</small></button>`).join('');
+      box.querySelectorAll('.preset').forEach(b => b.onclick = () => { chosen = b.dataset.p; box.querySelectorAll('.preset').forEach(x => x.classList.toggle('on', x === b)); });
+    });
     document.getElementById('newgo').onclick = async () => {
       document.getElementById('newgo').disabled = true;
-      await post('api/saves/new', {snapshot: snapshotJPEG(), name: document.getElementById('newname').value});
+      await post('api/saves/new', {snapshot: snapshotJPEG(), name: document.getElementById('newname').value,
+                                  personality: chosen, soul: document.getElementById('newsoul').value});
       lastChatLen = -1; walker.room = null; hideTitle();
     };
   } else {

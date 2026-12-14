@@ -20,6 +20,7 @@ from . import intent, library, lookup as web, ollama_help
 from .mail import Mailbox, fallback_letter, PLACES
 from .timeline import Timeline, fallback_post
 from .saves import Saves
+from . import personalities
 from .memory import ChatLog, Notes, Store
 from .world import GRANTABLE, World
 
@@ -62,6 +63,8 @@ def reload_life():
     timeline.export_dir = export
     chatlog.dir.mkdir(parents=True, exist_ok=True)
     pending_replies.clear()
+    from .config import load_soul
+    brain.soul = load_soul()
     world.save(force_backup=True)
 
 
@@ -826,6 +829,22 @@ async def set_soul(body: SoulIn):
     return {"ok": True, "soul": brain.soul}
 
 
+@app.get("/api/personalities")
+async def list_personalities():
+    return {"presets": personalities.public(), "prompt": personalities.DESIGN_PROMPT}
+
+
+class PresetIn(BaseModel):
+    preset: str
+
+
+@app.post("/api/personality")
+async def choose_personality(body: PresetIn):
+    if body.preset not in personalities.PRESETS:
+        raise HTTPException(400, "unknown personality")
+    return await set_soul(SoulIn(text=personalities.soul_for(body.preset, CFG.CREATURE_NAME)))
+
+
 @app.post("/api/brain/ollama")
 async def use_ollama():
     if not engine or not await engine._ollama_models():
@@ -885,6 +904,8 @@ async def list_saves():
 class SaveIn(BaseModel):
     snapshot: str | None = None    # a JPEG of the current moment, for the Load game list
     name: str | None = None        # a new game can have a new name
+    personality: str | None = None # a preset id, or
+    soul: str | None = None        # a personality written by the person (e.g. with the design prompt)
 
 
 def _snap(body):
@@ -905,6 +926,8 @@ async def new_game(body: SaveIn):
         p["creature_name"] = body.name.strip()[:24]
         save_prefs(p)
         apply_names(p)
+    soul = (body.soul or "").strip()[:8000] or personalities.soul_for(body.personality or "cosy", CFG.CREATURE_NAME)
+    (CFG.DATA_DIR / "soul.md").write_text(soul, encoding="utf-8")
     reload_life()
     return {"ok": True, "id": pip_id()}
 

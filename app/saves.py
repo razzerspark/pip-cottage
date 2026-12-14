@@ -1,14 +1,14 @@
 """Save slots: every Pip is kept. Starting a new game or loading another Pip first saves the current one.
 
-A Pip's life is his world, memories, chats, letters and timeline. Settings, the brain and the personality
-(soul.md) are shared by every Pip on this computer.
+A Pip's life is his world, memories, chats, letters, timeline and personality (soul.md). Settings and the brain
+are shared by every Pip on this computer.
 """
 import json
 import shutil
 import time
 from pathlib import Path
 
-LIFE_FILES = ["world.json", "notes.json", "mail.json", "timeline.json"]
+LIFE_FILES = ["world.json", "notes.json", "mail.json", "timeline.json", "soul.md"]   # each Pip keeps his own personality
 LIFE_DIRS = ["chats", "timeline_photos", "backups"]   # each Pip keeps his own backups
 
 
