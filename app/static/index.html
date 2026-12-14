@@ -41,6 +41,14 @@
   input, select { flex:1; background:#151120; border:1px solid var(--line); color:var(--text); padding:7px 9px; border-radius:6px; font:inherit; min-width:0; }
   button.go, a.go { background:var(--acc); color:#221; border:0; border-radius:6px; padding:7px 12px; cursor:pointer; font:inherit; font-weight:bold; }
   .req { border:1px solid var(--line); border-radius:8px; padding:8px; margin-bottom:8px; }
+  .thing { display:flex; gap:10px; border:1px solid var(--line); border-radius:8px; padding:8px; margin-bottom:8px; }
+  .thing .pic { flex:none; width:72px; height:72px; border-radius:6px; background:rgba(255,255,255,.05); display:grid; place-items:center; }
+  .thing .pic img { width:64px; height:64px; image-rendering:pixelated; }
+  .thing .pic span { font-size:10px; color:var(--dim); text-align:center; }
+  .thing .info { flex:1; min-width:0; } .thing .st, #p-things .st { color:var(--dim); font-size:12px; }
+  .thing .btns { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+  .thing .btns .ghost { font-size:11px; padding:3px 7px; cursor:pointer; border:1px solid var(--line); border-radius:6px; background:none; color:inherit; font-family:inherit; }
+  .makeform { display:flex; gap:6px; margin-bottom:4px; } .makeform input { flex:1; }
   .req .item { color:var(--acc); }
   .req .st { font-size:12px; color:var(--dim); }
   .req .btns { display:flex; gap:6px; margin-top:6px; }
@@ -245,7 +253,7 @@
         <button data-t="life">Pip's life<span class="badge" id="reqn" style="display:none"></span></button>
         <button class="collapse" id="collapse" title="Hide this panel for a bigger view">⟩</button>
       </div>
-      <div class="sub" id="lifebar"><button data-t="log">life log</button><button data-t="req">requests<span class="badge" id="reqn2" style="display:none"></span></button><button data-t="diary">diary</button><button data-t="mem">memories</button></div>
+      <div class="sub" id="lifebar"><button data-t="log">life log</button><button data-t="req">requests<span class="badge" id="reqn2" style="display:none"></span></button><button data-t="things">things</button><button data-t="diary">diary</button><button data-t="mem">memories</button></div>
       <div class="pane on" id="p-chat">
         <div id="chatlog"></div>
         <form id="chatform"><button type="button" class="ib" id="giftbtn" title="Give Pip a gift">🎁</button><input id="chatin" placeholder="say something…" autocomplete="off"><button class="go">say</button></form>
@@ -253,6 +261,7 @@
       <div class="pane" id="p-req"></div>
       <div class="pane" id="p-mem"></div>
       <div class="pane" id="p-diary"></div>
+      <div class="pane" id="p-things"></div>
       <div class="pane" id="p-mail"></div>
       <div class="pane" id="p-log"></div>
       <div class="pane about" id="p-about"></div>
@@ -300,7 +309,7 @@ const R = {
     zones: [{x1: 1115, x2: 1400, y1: 630, y2: 785},   // side table + book pile
             {x1: 190, x2: 325, y1: 805, y2: 900}],    // food bowl
     spots: { eat: {x: 360, y: 884}, watch: {x: 521, y: 612}, read: {x: 1135, y: 512}, listen: {x: 1345, y: 530},
-             gaze: {x: 700, y: 505}, water: {x: 905, y: 505}, draw: {x: 1290, y: 846}, sleep: {x: 720, y: 690} },
+             gaze: {x: 700, y: 505}, water: {x: 905, y: 505}, draw: {x: 1290, y: 846}, make: {x: 1290, y: 846}, sleep: {x: 720, y: 690} },
     doors: { kitchen: {inside: {x: 1365, y: 905}, outside: {x: 1540, y: 905}},   // the kitchen is through the right-hand side
              garden:  {inside: {x: 720, y: 1020}, outside: {x: 720, y: 1180}} } },
   kitchen: { name: 'Kitchen', img: img('static/kitchen.webp'), w: 1536, h: 1024, scale: 2.2,
@@ -403,7 +412,15 @@ function giftPlaces(){
 }
 // gifts drawn as little pixel-art sprites (made once at low resolution, then scaled up crisp like the rest of the art)
 const GIFT_ART = {};
+const THING_IMG = {};
+function thingImage(o){
+  const v = (o.meta || {}).art; if (!v) return null;
+  const k = o.id + v; let im = THING_IMG[k];
+  if (!im){ im = THING_IMG[k] = new Image(); im.src = `api/things/${o.id}.png?v=${v}`; }
+  return im.complete && im.naturalWidth ? im : null;
+}
 function giftSprite(o){
+  const own = thingImage(o); if (own) return own;
   const k = o.kind + '|' + o.name + '|' + (o.kind === 'plant' ? Math.round(((o.meta || {}).growth || 0) / 20) : '') + '|' + (o.kind === 'lamp' ? isNight() : '');
   if (GIFT_ART[k]) return GIFT_AT_CACHE(k);
   const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d');
@@ -606,7 +623,7 @@ function spriteName(c, t){
   if (asleep) return 'sleeping';
   if (doing && ['eat','dine'].includes(c.action)) return 'pip_eating';
   if (doing && ['water','tend'].includes(c.action)) return 'pip_watering';
-  if (doing && c.action === 'draw') return 'pip_drawing';
+  if (doing && (c.action === 'draw' || c.action === 'make')) return 'pip_drawing';
   if (doing && ['coffee','cocoa'].includes(c.action)) return doingFor(c, t) < 22 ? 'walking_up_01' : 'pip_holding_mug';   // makes it, then drinks it
   if (doing && c.action === 'rake') return 'pip_raking';
   if (doing && c.action === 'mail') return 'pip_reading_letter';
@@ -1007,6 +1024,7 @@ function render(){
         <button class="yes" onclick="decide('${r.id}',true)">give it</button><button class="no" onclick="decide('${r.id}',false)">no</button></div>`:''}
       </div>`).join('') || `<p style="color:var(--dim)">No requests yet. ${S.name} will ask when it wants something.</p>`;
   }
+  if (tab==='things'){ const k = S.objects.map(o => o.id + ((o.meta||{}).art||'')).join(); if (k !== lastObjKey){ lastObjKey = k; renderThings(); } }
   if (tab==='diary') document.getElementById('p-diary').innerHTML = S.diary.map(d=>
     `<div class="entry"><div class="when">${esc(d.date)}</div>${esc(d.text)}</div>`).join('') ||
     `<p style="color:var(--dim)">${S.name} writes a diary entry when it goes to bed in the evening.</p>`;
@@ -1191,7 +1209,7 @@ function drawMenu(){
   }
   if (menuView === 'updates') return drawUpdates(back);
   // settings
-  const tabs = [['display','Display'],['sound','Sound'],['pip','Pip & you'],['brain','Brain & weather'],['system','System']];
+  const tabs = [['display','Display'],['sound','Sound'],['pip','Pip & you'],['brain','Brain & weather'],['things','Things he makes'],['system','System']];
   let body = '';
   if (setTab === 'display') body = `
     <div class="set"><div class="what">Fullscreen<small>Also F11. Esc opens this menu.</small></div>${sw('s-fs', SET.fullscreen, !desk())}</div>
@@ -1236,6 +1254,18 @@ function drawMenu(){
     <div class="set"><div class="what">Let ${esc(S.name)} look things up online<small>${esc(S.name)} asks every time, showing exactly what it wants to search. Only those words are sent, to Wikipedia and DuckDuckGo.</small></div>${sw('s-web', SET.web_lookup)}</div>
     <div class="set"><div class="what">Real weather outside the window<small>Rough location (about 10 km) from your internet connection via get.geojs.io, weather from api.open-meteo.com. Never saved or shown.</small></div>${sw('s-wx', SET.weather)}</div>`;
   }
+  if (setTab === 'things') { const eng = SET.image_engine || 'off'; body = `
+    <p style="color:var(--dim)">${esc(S.name)} sometimes makes things for his home, and you can ask him to (in chat, "make me a little boat", or in Pip's life → things). Every new thing gets its own picture.</p>
+    <div class="set"><div class="what">${esc(S.name)} draws them himself<small>His brain lays out a tiny pixel picture. Works with any brain, looks hand-made, and nothing leaves this ${desk()?'PC':'server'}.</small></div>${sw('s-pipdraws', SET.pip_draws)}</div>
+    <div class="set"><div class="what">Use an image AI instead<small>Nicer pictures if you have one. ${esc(S.name)} sends only a short description of the thing, nothing else.</small></div>
+      <select id="s-eng">${[['off','Off'],['openai','OpenAI-style images API'],['sdwebui','Stable Diffusion web UI (local)']].map(([v,l])=>`<option value="${v}" ${v===eng?'selected':''}>${l}</option>`).join('')}</select></div>
+    ${eng === 'off' ? '' : `
+    <div class="set"><div class="what">Address<small>${eng==='openai' ? 'Leave empty for OpenAI. Any server with the same images API works (local ones too).' : 'Usually http://127.0.0.1:7860, started with --api.'}</small></div><input type="text" id="s-iurl" value="${esc(SET.image_url||'')}" placeholder="${eng==='openai'?'https://api.openai.com/v1':'http://127.0.0.1:7860'}"></div>
+    ${eng === 'openai' ? `<div class="set"><div class="what">API key<small>${SET.image_key_set ? 'A key is saved on this computer. Type a new one to replace it.' : 'Saved only on this computer, never shown again.'}</small></div><input type="password" id="s-ikey" placeholder="${SET.image_key_set?'••••••••':'paste your key'}" autocomplete="off"></div>
+    <div class="set"><div class="what">Model<small>Leave empty for gpt-image-1.</small></div><input type="text" id="s-imodel" value="${esc(SET.image_model||'')}" placeholder="gpt-image-1"></div>` : ''}
+    <div class="row"><button class="go" id="s-isave">Save</button>${SET.image_key_set ? '<button class="ghost" id="s-iforget">Forget the key</button>' : ''}<span id="s-isaved" style="color:var(--dim)"></span></div>
+    <p style="color:var(--dim)">Image AIs can cost money per picture, depending on the service.</p>`}
+    <p style="color:var(--dim)">No image AI? Every thing in Pip's life → things has a <b>prompt</b> you can paste into ChatGPT, Gemini or any image AI, and an <b>upload</b> button for the picture it makes. It's tidied into pixel art to match.</p>`; }
   if (setTab === 'system') body = `
     <div class="set"><div class="what">Start ${esc(S.name)} with Windows<small>${SET.can_autostart ? 'Starts quietly in the tray when you log in. You can also turn this off in Task Manager → Startup apps.' : 'Only available in the Windows .exe.'}</small></div>${sw('s-auto', SET.start_with_windows, !SET.can_autostart)}</div>
     <div class="set"><div class="what">Keep ${esc(S.name)} living when the window is closed<small>${desk() ? `Closing hides the window to the tray (by the clock) so ${esc(S.name)} keeps living. Quit from the tray icon or this menu.` : 'Only in the desktop app.'}</small></div>${sw('s-tray', SET.tray, !desk())}</div>`;
@@ -1247,6 +1277,11 @@ function drawMenu(){
   on('s-chat', () => setPref({chatterbox: !SET.chatterbox}));
   on('s-act', () => setPref({describe_actions: !SET.describe_actions}));
   on('s-web', () => setPref({web_lookup: !SET.web_lookup}));
+  on('s-pipdraws', () => setPref({pip_draws: !SET.pip_draws}));
+  const eng = document.getElementById('s-eng'); if (eng) eng.onchange = () => setPref({image_engine: eng.value});
+  on('s-isave', async () => { const v = id => (document.getElementById(id) || {}).value;
+    await setPref({image_url: v('s-iurl') ?? null, image_key: v('s-ikey') ?? null, image_model: v('s-imodel') ?? null}); });
+  on('s-iforget', () => setPref({forget_image_key: true}));
   on('s-auto', () => setPref({start_with_windows: !SET.start_with_windows}));
   on('s-tray', () => setPref({tray: !SET.tray}));
   on('s-snd', () => { toggleMute(); });
@@ -1345,8 +1380,8 @@ async function post(url, body){ const r = await fetch(url, {method:'POST', heade
 async function decide(id, approve){ const n = document.getElementById('n-'+id); await post('api/requests/'+id, {approve, note: n ? n.value : ''}); document.activeElement?.blur(); }
 
 // side panel: Chat, Mail and "Pip's life" (life log, requests, diary, memories), plus the gift form
-const LIFE = ['log', 'req', 'diary', 'mem'];
-let lastLife = 'log';
+const LIFE = ['log', 'req', 'things', 'diary', 'mem'];
+let lastLife = 'log', lastObjKey = '';
 function showTab(t){
   if (t === 'life') t = lastLife;
   if (LIFE.includes(t)) lastLife = t;
@@ -1358,7 +1393,45 @@ function showTab(t){
   if (S) render();
   if (t === 'mem') renderMem();
   if (t === 'mail') renderMail();
+  if (t === 'things') renderThings();
 }
+// things Pip has made (and presents): each can have a picture from Pip, an image AI, or one you upload
+let thingsKey = '';
+async function renderThings(){
+  const d = await (await fetch('api/things')).json(), el = document.getElementById('p-things');
+  thingsKey = d.things.map(t => t.id + t.art).join();
+  const card = t => `<div class="thing">
+      <div class="pic">${t.art ? `<img src="api/things/${t.id}.png?v=${t.art}" alt="">` : '<span>no picture yet</span>'}</div>
+      <div class="info"><b>${esc(t.name)}</b> <span class="st">${t.made_by === 'pip' ? `made by ${esc(S.name)}` : 'a present'}${t.art_by ? ' · picture by ' + esc(t.art_by) : ''}</span>
+        ${t.description ? `<div class="st">${esc(t.description)}</div>` : ''}
+        <div class="btns">
+          <button class="ghost" onclick="redrawThing('${t.id}', true)">${esc(S.name)} draws it</button>
+          ${d.engine !== 'off' ? `<button class="ghost" onclick="redrawThing('${t.id}', false)">image AI</button>` : ''}
+          <button class="ghost" onclick="copyThingPrompt(this)" data-p="${esc(t.prompt)}">copy prompt</button>
+          <label class="ghost upl">upload picture<input type="file" accept="image/*" onchange="uploadThing('${t.id}', this)" hidden></label>
+        </div></div></div>`;
+  el.innerHTML = `<form id="makeform" class="makeform"><input id="makewish" placeholder="ask ${esc(S.name)} to make something… (or leave empty)" maxlength="80"><button class="go">make</button></form>
+    <p class="st" id="makemsg">${esc(S.name)} also makes things on his own now and then. The prompt works in ChatGPT, Gemini or any image AI: upload what it gives you and it's turned into pixel art to match.</p>
+    ${d.things.map(card).join('') || `<p style="color:var(--dim)">Nothing yet.</p>`}`;
+  document.getElementById('makeform').onsubmit = async e => { e.preventDefault();
+    const w = document.getElementById('makewish').value.trim();
+    await post('api/things/make', {wish: w});
+    document.getElementById('makemsg').textContent = `${S.name} is off to the little table to make ${w ? w : 'something'}. It'll appear here when it's done.`; };
+}
+async function redrawThing(id, pip){
+  const r = await fetch(`api/things/${id}/redraw?pip=${pip}`, {method: 'POST'});
+  if (!r.ok) alertMsg((await r.json()).detail || 'Couldn\'t make a picture right now.');
+  renderThings();
+}
+function copyThingPrompt(b){ navigator.clipboard.writeText(b.dataset.p); b.textContent = 'copied!'; setTimeout(() => b.textContent = 'copy prompt', 1500); }
+function uploadThing(id, inp){
+  const f = inp.files[0]; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = async () => { const r = await fetch(`api/things/${id}/art`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({image: rd.result})});
+    if (!r.ok) alertMsg((await r.json()).detail || 'That picture didn\'t work.'); renderThings(); };
+  rd.readAsDataURL(f);
+}
+function alertMsg(m){ const el = document.getElementById('makemsg'); if (el) el.textContent = m; }
 document.querySelectorAll('.side .tabs button[data-t], #lifebar button').forEach(b => b.onclick = () => showTab(b.dataset.t));
 document.querySelectorAll('.strip [data-open]').forEach(b => b.onclick = () => showTab(b.dataset.open));
 document.getElementById('giftbtn').onclick = () => showTab(tab === 'gift' ? 'chat' : 'gift');
@@ -1657,7 +1730,7 @@ function sndUpdate(t){
   if (at('coffee') && (a = due('drip', .25, .8))) blip(a, 900, 1500, .03, .045);
   if ((at('eat') || at('dine')) && (a = due('munch', .22, .45))) burst(a, .05, .06, ['bandpass', 1800, 1.2]);
   if (at('read') && (a = due('page', 5, 14))) burst(a, .3, .05, ['bandpass', 4200, .6], 'white', .08);
-  if ((at('draw') || at('greenhouse')) && (a = due('pencil', .3, 1.2))) burst(a, .14, .025, ['bandpass', 5200, 2]);
+  if ((at('draw') || at('make') || at('greenhouse')) && (a = due('pencil', .3, 1.2))) burst(a, .14, .025, ['bandpass', 5200, 2]);
   // a tiny hoot whenever Pip says something, if he's on screen
   if (SND.lastThought !== c.thought_at){
     if (SND.lastThought !== null && walker.room === view && !(c.action === 'sleep' && c.phase === 'do')){ blip(now, 820, 1050, .08, .06); blip(now + .1, 1000, 760, .1, .05); }

@@ -20,7 +20,7 @@ from . import intent, library, lookup as web, ollama_help
 from .mail import Mailbox, fallback_letter, PLACES
 from .timeline import Timeline, fallback_post
 from .saves import Saves
-from . import personalities
+from . import personalities, crafts
 from .memory import ChatLog, Notes, Store
 from .world import GRANTABLE, World
 
@@ -111,7 +111,8 @@ brain: Brain = None  # created at startup
 PREFS_PATH = CFG.DATA_DIR / "prefs.json"
 PREF_DEFAULTS = {"creature_name": "", "owner_name": "", "chatterbox": False, "web_lookup": False, "describe_actions": False, "fullscreen": False, "window": "1180x760",
                  "quality": "medium", "update_check": True, "start_with_windows": False, "tray": False,
-                 "sound": True, "volume": 60, "mute_background": True, "season": "auto"}
+                 "sound": True, "volume": 60, "mute_background": True, "season": "auto",
+                 "pip_draws": True, "image_engine": "off", "image_url": "", "image_key": "", "image_model": ""}
 update_state = {"check": None, "checked_at": 0, "installing": False, "progress": [0, 0], "error": "", "ready": ""}
 
 
@@ -292,6 +293,8 @@ async def handle_signal(kind, arg):
         r = world.add_request(k, item, msg)
         await discord(f"🐾 **{CFG.CREATURE_NAME}** has a request: *\"{r['message']}\"*\n"
                       f"Wants: **{r['item']}** ({r['kind']}). Approve or deny it in the cottage.")
+    elif kind == "make":
+        await make_thing(arg)
     elif kind == "diary":
         start = time.time() - 18 * 3600
         mems = [m["text"] for m in world.s["memories"] if m["t"] > start][-30:]
@@ -475,6 +478,73 @@ def doing_text(what):
     return ACTIONS[a]["label"] if a in ACTIONS else a
 
 
+class MakeIn(BaseModel):
+    wish: str = ""
+
+
+@app.post("/api/things/make")
+async def things_make(body: MakeIn):
+    wish = body.wish.strip()[:80] or None
+    world.command("make", wish=wish)
+    return {"ok": True}
+
+
+def is_thing(o):
+    return o["meta"].get("made_by") == "pip" or (o["kind"] in ("toy", "plant", "lamp", "decoration")
+                                                  and o["name"] != "Little fern")
+
+
+@app.get("/api/things")
+async def things_list():
+    out = []
+    for o in world.s["objects"]:
+        if is_thing(o):
+            item = {"name": o["name"], "description": o["meta"].get("description", "")}
+            out.append({"id": o["id"], "name": o["name"], "kind": o["kind"], "made_by": o["meta"].get("made_by", "gift"),
+                        "description": item["description"], "art": o["meta"].get("art"), "art_by": o["meta"].get("art_by"),
+                        "prompt": crafts.art_prompt(item)})
+    return {"things": list(reversed(out)), "engine": load_prefs().get("image_engine", "off")}
+
+
+@app.get("/api/things/{oid}.png")
+async def things_art(oid: str):
+    f = THINGS_DIR / f"{oid}.png"
+    if not oid.isalnum() or not f.exists():
+        raise HTTPException(404, "no picture yet")
+    return FileResponse(f, headers={"Cache-Control": "no-cache"})
+
+
+class ArtIn(BaseModel):
+    image: str   # a data: URL or base64 of the picture
+
+
+@app.post("/api/things/{oid}/art")
+async def things_upload(oid: str, body: ArtIn):
+    o = world.obj(oid)
+    if not o or not oid.isalnum():
+        raise HTTPException(404, "not found")
+    import base64
+    try:
+        png = crafts.to_sprite(base64.b64decode(body.image.split(",", 1)[-1]))
+    except Exception:
+        raise HTTPException(400, "That doesn't look like a picture I can use.")
+    THINGS_DIR.mkdir(parents=True, exist_ok=True)
+    (THINGS_DIR / f"{oid}.png").write_bytes(png)
+    o["meta"]["art"], o["meta"]["art_by"] = int(time.time()), "you"
+    world.save()
+    return {"ok": True}
+
+
+@app.post("/api/things/{oid}/redraw")
+async def things_redraw(oid: str, pip: bool = False):
+    o = world.obj(oid)
+    if not o:
+        raise HTTPException(404, "not found")
+    if not await make_art(o, force_pip=pip):
+        raise HTTPException(400, "Couldn't make a picture right now. Is Pip's brain connected?")
+    return {"ok": True}
+
+
 @app.post("/api/command")
 async def command(body: CommandIn):
     """Clicking something in a room, or "Call Pip here": he goes and does it, whatever he was up to."""
@@ -516,6 +586,49 @@ async def state():
                   "weather": (engine.prefs.get("weather", False) if engine else CFG.WEATHER != "off")}
     s["version"] = VERSION
     return s
+
+
+THINGS_DIR = CFG.DATA_DIR / "things"
+HOMEMADE = [("Pinecone owl", "toy", "a little owl made from a pinecone, with button eyes"),
+            ("Yarn pompom", "toy", "a fat, fluffy pompom of red and cream yarn"),
+            ("Teacup succulent", "plant", "a tiny succulent planted in a chipped blue teacup"),
+            ("Jam-jar lantern", "lamp", "a jam jar with a candle inside, wrapped in string"),
+            ("Pressed-leaf picture", "decoration", "autumn leaves pressed flat in a little wooden frame"),
+            ("Paper bunting", "decoration", "a string of colourful paper flags")]
+
+
+async def make_art(o, item=None, force_pip=False):
+    """Give a thing its picture: the image AI if one is set up, otherwise Pip draws it himself."""
+    item = item or {"name": o["name"], "description": o["meta"].get("description", "")}
+    prefs = load_prefs()
+    png, by = None, None
+    if not force_pip and prefs.get("image_engine", "off") != "off":
+        png, by = await crafts.engine_art(prefs, item), "image AI"
+    if not png and (prefs.get("pip_draws", True) or force_pip) and brain and brain.connected:
+        png, by = await crafts.pip_draws(brain, item), "Pip"
+    if png:
+        THINGS_DIR.mkdir(parents=True, exist_ok=True)
+        (THINGS_DIR / f"{o['id']}.png").write_bytes(png)
+        o["meta"]["art"] = int(time.time())
+        o["meta"]["art_by"] = by
+        world.save()
+    return bool(png)
+
+
+async def make_thing(wish=None):
+    item = None
+    if brain and brain.connected:
+        item = await crafts.invent(brain, world.context(), wish)
+    if not item:
+        n, k, dsc = random.choice(HOMEMADE)
+        item = {"name": wish.capitalize() if wish else n, "kind": "toy" if wish else k,
+                "description": wish or dsc, "said": ""}
+    o = world.add_made(item, wish)
+    world.say(item.get("said") or f"ta-da! I made {item['name']}!")
+    world.remember(f"made {item['name']} myself" + (f" because {CFG.OWNER_NAME} asked" if wish else "")
+                   + f": {item['description']}")
+    timeline_event(f"made {item['name']}", item["description"])
+    await make_art(o, item)
 
 
 def life_news():
@@ -572,6 +685,11 @@ async def chat(body: ChatIn):
     asked = intent.parse(text, CFG.CREATURE_NAME, body.view if body.view in ("living", "kitchen", "garden") else None)
     asked_reply = world.command(asked) if asked else None
     doing = doing_text(asked) if asked_reply else None
+    if not asked:
+        wish = intent.make_wish(text, CFG.CREATURE_NAME)
+        if wish is not None and world.command("make", wish=wish or None):
+            doing = f"make {wish}" if wish else "make something of your own choosing"
+            asked_reply = 'ok'
     history = list(world.s["chat"])
     now = time.time()
     world.s["chat"].append({"t": now, "who": "owner", "text": text})
@@ -731,6 +849,12 @@ async def decide_request(rid: str, body: DecisionIn):
     if not r:
         raise HTTPException(404, "no such pending request")
     world.save()
+    # a present with no picture of its own: if an image AI is set up, it draws one
+    if r["status"] == "approved" and r["kind"] in ("toy", "plant", "lamp", "decoration") \
+            and load_prefs().get("image_engine", "off") != "off":
+        o = next((o for o in reversed(world.s["objects"]) if o["name"] == r["item"]), None)
+        if o:
+            asyncio.create_task(make_art(o, {"name": o["name"], "description": r.get("message", "")}))
     return r
 
 
@@ -798,11 +922,19 @@ class SettingsIn(BaseModel):
     volume: int | None = None
     mute_background: bool | None = None
     season: str | None = None
+    pip_draws: bool | None = None
+    image_engine: str | None = None
+    image_url: str | None = None
+    image_key: str | None = None
+    image_model: str | None = None
+    forget_image_key: bool | None = None
 
 
 @app.get("/api/settings")
 async def get_settings():
     p = load_prefs()
+    p["image_key_set"] = bool(p.get("image_key"))
+    p["image_key"] = ""   # never sent back to the page
     return {**p, "creature_name": CFG.CREATURE_NAME, "owner_name": CFG.OWNER_NAME,
             "soul": brain.soul, "desktop": CFG.DESKTOP, "can_autostart": winsys.can_autostart(),
             "weather": engine.prefs.get("weather", False) if engine else CFG.WEATHER != "off",
@@ -824,6 +956,15 @@ async def set_settings(body: SettingsIn):
         world.season_override = None if changes["season"] == "auto" else changes["season"]
     if "volume" in changes:
         changes["volume"] = max(0, min(100, changes["volume"]))
+    if changes.get("image_engine") not in (None, "off", "openai", "sdwebui"):
+        raise HTTPException(400, "unknown image engine")
+    for k in ("image_url", "image_key", "image_model"):
+        if k in changes:
+            changes[k] = changes[k].strip()[:300]
+    if changes.get("image_key") == "":
+        changes.pop("image_key")   # an empty box keeps the saved key
+    if changes.pop("forget_image_key", None):
+        changes["image_key"] = ""
     if changes.get("quality") not in (None, "low", "medium", "high"):
         raise HTTPException(400, "quality must be low, medium or high")
     if "weather" in changes:

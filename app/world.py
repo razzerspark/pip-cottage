@@ -19,7 +19,7 @@ GRANTABLE = ("food", "book", "toy", "plant", "lamp", "decoration")
 BLOCKED = {(9, 4), (10, 4), (11, 4), (1, 5), (2, 5)}
 ROOMS = ("living", "kitchen", "garden")
 ROOM_NAMES = {"living": "living room", "kitchen": "kitchen", "garden": "garden"}
-LIVING_ACTIONS = {"read", "gaze", "water", "draw", "watch", "listen", "sleep", "play", "admire"}
+LIVING_ACTIONS = {"read", "gaze", "water", "draw", "make", "watch", "listen", "sleep", "play", "admire"}
 DISHES = ["a little vegetable soup", "pancakes", "toast with honey from the bees", "a berry crumble",
           "a tiny omelette", "porridge with sunflower seeds", "roast carrots from the garden"]
 GOING = {"cook": "heading to the stove", "coffee": "going to make a coffee", "fridge": "off to the fridge",
@@ -29,7 +29,7 @@ GOING = {"cook": "heading to the stove", "coffee": "going to make a coffee", "fr
          "eat": "going for a snack", "read": "going to read", "gaze": "going to the window",
          "water": "going to water the plant", "draw": "going to draw", "play": "going to play",
          "admire": "going to look at something", "sleep": "getting ready for bed", "wander": "pottering about",
-         "watch": "going to watch TV", "visit": "on the way",
+         "watch": "going to watch TV", "make": "going to make something", "visit": "on the way",
          "rake": "going to rake the leaves", "mail": "going to check the mailbox", "plant": "going to plant some seeds", "cocoa": "going to make a hot cocoa", "listen": "going to put a record on", "think": "thinking", "chat": "chatting with you"}
 
 ACTIONS = {
@@ -38,6 +38,7 @@ ACTIONS = {
     "gaze":   dict(kinds=("window",), dur=90, fx={"fun": 8, "social": 3}, label="looking out of the window"),
     "water":  dict(kinds=("plant",), dur=20, fx={"fun": 5}, label="watering"),
     "draw":   dict(kinds=("desk",), dur=240, fx={"fun": 25, "energy": -3}, label="drawing"),
+    "make":   dict(kinds=("desk",), dur=360, fx={"fun": 30, "energy": -5}, label="making something"),
     "play":   dict(kinds=("toy",), dur=120, fx={"fun": 35, "energy": -6}, label="playing with"),
     "watch":  dict(kinds=("tv",), dur=900, fx={"fun": 20, "energy": 2, "social": 3}, label="watching TV"),
     # kitchen
@@ -306,6 +307,10 @@ class World:
             return False  # stays in when it's raining, snowing or stormy (but nips out for the post)
         if a == "mail":
             return self.mail_waiting
+        if a == "make":
+            # a few times a day at most on his own; asking him works any time
+            return 8 <= h < 22 and self.c["needs"]["energy"] > 30 and \
+                time.time() - self.s["meta"].get("last_make", 0) > 5 * 3600 / CFG.TIME_SCALE
         season = self.season()[0]
         if a in ("bees", "flowers", "tend") and season == "winter":
             return False  # bees asleep, flowers gone, beds under snow
@@ -379,6 +384,7 @@ class World:
                 "sleep": (100 - n["energy"]) * 1.0 + (40 if self.is_night() else -20),
                 "read": 20 + (100 - n["fun"]) * (0.6 if opt["desc"].startswith("read a book") else 0.25),
                 "draw": (100 - n["fun"]) * 0.7,
+                "make": 10 + (100 - n["fun"]) * 0.5,
                 "play": (100 - n["fun"]) * 0.9,
                 "gaze": 20 + (100 - n["social"]) * 0.3 + (25 if self.weather and self.weather["code"] >= 51 else 0),
                 "water": (70 - o["meta"].get("water", 50)) * 1.5 if o else 0,
@@ -416,7 +422,7 @@ class World:
                 best, best_s = opt["id"], s
         return best
 
-    def start(self, opt_id, thought, idea=None, asked=False, room=None):
+    def start(self, opt_id, thought, idea=None, asked=False, room=None, wish=None):
         a, _, oid = opt_id.partition(":")
         if a not in ACTIONS:
             a, oid = "wander", ""
@@ -451,7 +457,7 @@ class World:
         self.c["action"] = {"type": a, "obj": o["id"] if o else None, "phase": "walk", "tx": tx, "ty": ty,
                              "idea": idea, "title": title, "room": room, "from_room": here,
                              "arrive_at": time.time() + travel / CFG.TIME_SCALE, "seed": random.random(),
-                             "asked": asked}
+                             "asked": asked, "wish": wish}
         if asked and a == "sleep":  # a proper nap, even in the daytime
             self.c["action"]["min_until"] = time.time() + (travel + 600) / CFG.TIME_SCALE
         self.c["room"] = room
@@ -493,6 +499,9 @@ class World:
             idea = act.get("idea") or random.choice(DRAWING_IDEAS)
             o["meta"].setdefault("drawings", []).append({"t": time.time(), "title": idea})
             self.remember(f"drew {idea}")
+        elif a == "make":
+            self.s["meta"]["last_make"] = time.time()
+            self.signals.append(("make", act.get("wish")))
         elif a == "water" and o:
             o["meta"]["water"] = 100.0
             self.remember(f"watered {o['name']}")
@@ -604,6 +613,18 @@ class World:
         meta = {"water": 80.0, "growth": 5.0} if kind == "plant" else {}
         self.s["objects"].append(_obj(kind if kind in GRANTABLE else "decoration", item, x, y, **meta))
 
+    def add_made(self, item, wish=None):
+        """Something Pip made himself goes into his home."""
+        x, y = self.free_tile()
+        meta = {"made_by": "pip", "description": item.get("description", ""), "made": time.time()}
+        if wish:
+            meta["wish"] = wish
+        if item["kind"] == "plant":
+            meta.update(water=80.0, growth=5.0)
+        o = _obj(item["kind"] if item["kind"] in GRANTABLE else "decoration", item["name"], x, y, **meta)
+        self.s["objects"].append(o)
+        return o
+
     def resolve(self, rid, approve, note=""):
         r = next((r for r in self.s["requests"] if r["id"] == rid), None)
         if not r or r["status"] != "pending":
@@ -620,7 +641,7 @@ class World:
             self.say("oh. okay. hmph.")
         return r
 
-    def command(self, what, room=None):
+    def command(self, what, room=None, wish=None):
         """The owner asked him to do something: he does it now, whatever he was doing (even asleep).
         what: an action name ("cook", "watch"...) or "visit:<room>". Returns a short reply, or None if unknown."""
         a, _, target = what.partition(":")
@@ -652,7 +673,7 @@ class World:
             opt = a
         if ACTIONS[a].get("room") == "garden" and self.wet():
             extra += "brr, it's wet out there, but okay! "
-        self.start(opt, None, asked=True, room=room)
+        self.start(opt, None, asked=True, room=room, wish=wish)
         if not self.c["thought"] or time.time() - self.c["thought_at"] > 2:
             self.say(GOING.get(a, "on my way") + "!")
         return (extra + random.choice(["okay!", "on my way!", "good idea!", "sure!"])).strip()

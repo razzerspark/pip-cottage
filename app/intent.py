@@ -70,3 +70,27 @@ def parse(text, name="", view=None):
         if view and re.search(r"\bcome (here|over|in|see|back)\b|\bover here\b|\bin here\b|\bout here\b", t):
             return f"visit:{view}"
     return None
+
+
+MAKE = (r"\b(make|build|craft|knit|sew|carve|whittle|create|invent|design|weave|sculpt)\b"
+        r"(?: (?:me|us|yourself|him|her|them|myself))?(?: (?:a|an|some|another|the|your own|my|something like))*"
+        r"(?: (.+))?")
+FOODISH = r"\b(food|dinner|lunch|breakfast|supper|soup|pancakes?|toast|cake|crumble|omelette|porridge|meal|snack|" \
+          r"coffee|tea|cocoa|hot choc|drink|cuppa|bread|cookies?|pie|mess|noise|sense|friends?|mistake|sure|time)\b"
+
+
+def make_wish(text, name=""):
+    """'make me a little boat' -> 'little boat'; 'make something' -> ''; not a making request -> None."""
+    t = re.sub(r"[’`]", "'", " " + text.lower().strip() + " ")
+    if name:
+        t = re.sub(r"\b" + re.escape(name.lower()) + r"\b[,:!]?", " ", t)
+    t = re.sub(r"\s+", " ", t).strip(" ?!.")
+    if not t or re.search(NOT, t) or re.search(FOODISH, t):
+        return None
+    m = re.search(MAKE, t)
+    if not m or not (re.search(CUE, t) or m.start() == 0):
+        return None
+    wish = (m.group(2) or "").strip(" ?!.,")
+    wish = re.sub(r"^(something|anything|a thing|stuff)\b.*", "", wish).strip()
+    wish = re.sub(r"\s*\b(for (me|us)|please|pls|plz)\b\s*", " ", wish).strip(" ,")
+    return wish[:80]
