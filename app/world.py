@@ -15,6 +15,12 @@ FLOOR_TOP = 2         # rows 0-1 are wall
 NEEDS = ("energy", "hunger", "fun", "social")
 DECAY = {"energy": 0.30, "hunger": 0.45, "fun": 0.70, "social": 0.25}  # points per real minute
 GRANTABLE = ("food", "book", "toy", "plant", "lamp", "decoration")
+# floor tiles covered by furniture painted into the cottage art (side table, book pile, food bowl)
+BLOCKED = {(9, 4), (10, 4), (11, 4), (1, 5), (2, 5)}
+GOING = {"eat": "going for a snack", "read": "going to read", "gaze": "going to the window",
+         "water": "going to water the plant", "draw": "going to draw", "play": "going to play",
+         "admire": "going to look at something", "sleep": "getting ready for bed", "wander": "pottering about",
+         "watch": "going to watch TV", "listen": "going to put a record on", "think": "thinking", "chat": "chatting with you"}
 
 ACTIONS = {
     "eat":    dict(kinds=("food_bowl",), dur=25, fx={"hunger": 45}, label="eating"),
@@ -294,7 +300,7 @@ class World:
         if o:
             tx, ty = stand_tile(o)
         elif a == "wander":
-            tx, ty = random.randint(0, W - 1), random.randint(FLOOR_TOP, H - 1)
+            tx, ty = random.choice([(x, y) for x in range(W) for y in range(FLOOR_TOP, H) if (x, y) not in BLOCKED])
         else:
             tx, ty = self.c["x"], self.c["y"]
         title = None
@@ -384,8 +390,8 @@ class World:
         for o in self.s["objects"]:
             used.add((o["x"], o["y"]))
             used.add(stand_tile(o))
-        cells = [(x, y) for x in range(W) for y in range(FLOOR_TOP, H - 1) if (x, y) not in used
-                 and (x, y + 1) not in used]
+        cells = [(x, y) for x in range(1, W - 1) for y in range(FLOOR_TOP + 1, H - 1) if (x, y) not in used
+                 and (x, y + 1) not in used and (x, y) not in BLOCKED and (x, y + 1) not in BLOCKED]
         return random.choice(cells) if cells else (random.randint(0, W - 1), H - 2)
 
     def grant(self, kind, item):
@@ -483,14 +489,14 @@ class World:
             elif act["phase"] == "ponder":
                 label = "pondering..."
             else:
-                label = \
-                ("heading off to " if act["phase"] == "walk" else "") + ACTIONS[act["type"]]["label"] + \
-                (f" {o['name']}" if o and act["type"] in ("play", "admire", "water") else "")
+                label = GOING.get(act["type"], "on the move") if act["phase"] == "walk" else \
+                    ACTIONS[act["type"]]["label"] + (f" {o['name']}" if o and act["type"] in ("play", "admire", "water") else "")
         d = now_local()
         return {
             "name": self.c["name"], "owner": CFG.OWNER_NAME,
             "creature": {**{k: self.c[k] for k in ("x", "y", "needs", "thought", "thought_at")},
                          "action": act["type"] if act else None, "phase": act["phase"] if act else None,
+                         "obj": act.get("obj") if act else None,
                          "label": label or "idle", "mood": self.mood()},
             "objects": self.s["objects"], "food": self.food(),
             "requests": list(reversed(self.s["requests"][-20:])),

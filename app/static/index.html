@@ -220,38 +220,123 @@ function drawTV(t){
     g.fillStyle = `rgb(${v},${v},${v+14})`; g.fillRect(x + Math.floor(Math.random()*w/cell)*cell, y + Math.floor(Math.random()*h/cell)*cell, cell, cell); }
   const band = y + ((t/12) % h); g.fillStyle = 'rgba(235,240,255,.45)'; g.fillRect(x, band, w, 6);
   if (Math.random() < .03){ g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(x, y, w, h); }
-  glow(x + w/2, y + h/2, 180, 'rgba(140,170,255,.22)');
+  glow(x + w/2, y + h/2, 120, 'rgba(140,170,255,.18)');
+}
+
+// ---------- where Pip really goes in George's cottage (art coordinates, feet position) ----------
+const SPRITE_META = {"curious":{"bottom":53,"feet_x":30.7},"delighted":{"bottom":52,"feet_x":31.2},"idle":{"bottom":52,"feet_x":31.2},
+  "listening_to_music":{"bottom":49,"feet_x":33.5},"reading":{"bottom":52,"feet_x":31.1},"sleeping":{"bottom":46,"feet_x":31.1},
+  "thinking":{"bottom":52,"feet_x":30.9},"walking_right_01":{"bottom":51,"feet_x":30.9},"walking_right_02":{"bottom":52,"feet_x":29.7},
+  "walking_right_03":{"bottom":52,"feet_x":29.3},"walking_right_04":{"bottom":51,"feet_x":32.6},"watching_tv":{"bottom":55,"feet_x":33.1}};
+const SCALE = 2.5;                                   // 64px art -> 160px in the cottage
+const SPOTS = {                                      // where each activity happens, studied from the art
+  eat:    {x: 360, y: 884},    // beside the food bowl, not on it
+  watch:  {x: 521, y: 612},    // on the rug, in front of the TV
+  read:   {x: 1078, y: 768},   // curled up by the book pile next to the side table
+  listen: {x: 1345, y: 530},   // under the record player shelf
+  gaze:   {x: 700, y: 505},    // below the window
+  water:  {x: 905, y: 505},    // by the plant on the shelf
+  draw:   {x: 1290, y: 846},   // in front of the side table (candle and mug)
+  sleep:  {x: 720, y: 690},    // snuggled on the soft rug with a blanket
+};
+const WALK = {x1: 70, x2: 1385, y1: 490, y2: 1025};   // floor Pip can stand on
+const ZONES = [                                       // painted furniture he must walk around
+  {x1: 1115, x2: 1400, y1: 630, y2: 785},             // side table + book pile
+  {x1: 190, x2: 325, y1: 805, y2: 900},               // food bowl
+];
+const inZone = (p, pad=0) => ZONES.find(z => p.x > z.x1-pad && p.x < z.x2+pad && p.y > z.y1-pad && p.y < z.y2+pad);
+function clampWalk(p){
+  const q = {x: Math.min(WALK.x2, Math.max(WALK.x1, p.x)), y: Math.min(WALK.y2, Math.max(WALK.y1, p.y))};
+  const z = inZone(q, 10);
+  if (z){ // push out of the nearest edge
+    const opts = [{x: z.x1-20, y: q.y}, {x: z.x2+20, y: q.y}, {x: q.x, y: z.y1-20}, {x: q.x, y: z.y2+20}]
+      .filter(o => o.x >= WALK.x1 && o.x <= WALK.x2 && o.y >= WALK.y1 && o.y <= WALK.y2);
+    opts.sort((a,b) => Math.hypot(a.x-q.x,a.y-q.y) - Math.hypot(b.x-q.x,b.y-q.y));
+    return opts[0] || q;
+  }
+  return q;
+}
+const blocked = (a, b) => { for (let i = 1; i < 20; i++){ const t = i/20; if (inZone({x: a.x+(b.x-a.x)*t, y: a.y+(b.y-a.y)*t})) return true; } return false; };
+function route(from, to){
+  if (!blocked(from, to)) return [to];
+  let best = null;
+  for (const z of ZONES){
+    for (const c of [{x:z.x1-30,y:z.y1-30},{x:z.x2+30,y:z.y1-30},{x:z.x1-30,y:z.y2+30},{x:z.x2+30,y:z.y2+30}]){
+      const w = clampWalk(c);
+      if (blocked(from, w) || blocked(w, to)) continue;
+      const len = Math.hypot(w.x-from.x, w.y-from.y) + Math.hypot(to.x-w.x, to.y-w.y);
+      if (!best || len < best.len) best = {len, path: [w, to]};
+    }
+  }
+  return best ? best.path : [to];
+}
+function targetFor(c){
+  if (c.action && SPOTS[c.action]) return SPOTS[c.action];
+  if (c.obj && ['play','admire'].includes(c.action)){
+    const o = S.objects.find(o => o.id === c.obj);
+    if (o) return clampWalk({x: tileX(o.x) + 95, y: footY(o.y) + 10});
+  }
+  return clampWalk({x: tileX(c.x), y: footY(c.y)});   // wandering / chatting / thinking: grid -> room
+}
+
+const walker = {x: null, y: null, path: [], goal: null, face: 1, moving: false, dist: 0, last: 0};
+function stepWalker(c, t){
+  const goal = targetFor(c);
+  if (walker.x === null){ Object.assign(walker, goal); walker.last = t; }
+  if (!walker.goal || Math.hypot(goal.x - walker.goal.x, goal.y - walker.goal.y) > 4){
+    walker.goal = goal; walker.path = route({x: walker.x, y: walker.y}, goal);
+  }
+  const dt = Math.min(0.1, (t - walker.last) / 1000); walker.last = t;
+  const speed = 190;                                   // art px per second: an unhurried waddle
+  walker.moving = false;
+  if (walker.path.length){
+    const p = walker.path[0], dx = p.x - walker.x, dy = p.y - walker.y, d = Math.hypot(dx, dy);
+    if (d < 3){ walker.path.shift(); }
+    else {
+      const s = Math.min(d, speed * dt);
+      walker.x += dx / d * s; walker.y += dy / d * s; walker.dist += s; walker.moving = true;
+      if (Math.abs(dx) > 2) walker.face = dx > 0 ? 1 : -1;
+    }
+  }
+}
+
+function spriteName(c, t){
+  const asleep = c.action === 'sleep' && c.phase === 'do';
+  if (walker.moving) return 'walking_right_0' + (1 + Math.floor(walker.dist / 26) % 4);   // steps match distance
+  const arrived = !walker.path.length, doing = c.phase === 'do' && arrived;
+  const recent = Date.now()/1000 - (c.thought_at || 0);
+  if (asleep) return 'sleeping';
+  if (c.phase === 'ponder' || c.action === 'think' || (doing && c.action === 'draw')) return 'thinking';
+  if (doing && c.action === 'read') return 'reading';
+  if (doing && c.action === 'watch') return 'watching_tv';
+  if (doing && c.action === 'listen') return 'listening_to_music';
+  if ((doing && c.action === 'play') || (recent < 4 && /!/.test(c.thought || '')) || (c.mood === 'delighted' && (t/1000 % 14) < 1.5)) return 'delighted';
+  if (['chat','gaze','admire','water'].includes(c.action) && (doing || c.action === 'chat')) return 'curious';
+  return 'idle';
 }
 
 function drawSpriteFor(c, t){
-  if (!pos) pos = {x: c.x, y: c.y, face: 1};
-  const dx = c.x - pos.x, dy = c.y - pos.y;
-  pos.x += dx * 0.08; pos.y += dy * 0.08;
-  if (Math.abs(dx) > 0.02) pos.face = dx > 0 ? 1 : -1;
-  const moving = Math.abs(dx) + Math.abs(dy) > 0.05;
-  const asleep = c.action === 'sleep' && c.phase === 'do';
-  const recent = Date.now()/1000 - (c.thought_at || 0);
-  let name = 'idle';
-  if (moving) name = 'walking_right_0' + (1 + Math.floor(t / 140) % 4);
-  else if (asleep) name = 'sleeping';
-  else if (c.phase === 'ponder' || c.action === 'think' || c.action === 'draw') name = 'thinking';
-  else if (c.action === 'read' && c.phase === 'do') name = 'reading';
-  else if (c.action === 'watch' && c.phase === 'do') name = 'watching_tv';
-  else if (c.action === 'listen' && c.phase === 'do') name = 'listening_to_music';
-  else if (c.action === 'play' || (recent < 4 && /!/.test(c.thought || '')) || (c.mood === 'delighted' && (t/1000 % 14) < 1.5)) name = 'delighted';
-  else if (['chat','gaze','admire','water'].includes(c.action)) name = 'curious';
-  const s = SPR[name]; if (!s || !s.complete) return null;
-  const size = 160, bob = moving ? 0 : (asleep ? Math.sin(t/900)*2 : Math.round(Math.sin(t/600)*1.5));
-  const cx = tileX(pos.x), fy = footY(pos.y);
-  g.save(); g.translate(cx, fy - size + 6 + bob);
-  if (moving && pos.face < 0){ g.scale(-1, 1); g.translate(-size/2, 0); } else g.translate(-size/2, 0);
-  if (!asleep){ g.fillStyle = 'rgba(40,20,10,.25)'; g.beginPath(); g.ellipse(size/2, size - 6, 34, 8, 0, 0, 7); g.fill(); }
-  g.drawImage(s, 0, 0, size, size);
+  stepWalker(c, t);
+  const name = spriteName(c, t), s = SPR[name], m = SPRITE_META[name];
+  if (!s || !s.complete) return null;
+  const asleep = name === 'sleeping';
+  const eating = c.action === 'eat' && c.phase === 'do' && !walker.path.length;
+  const breathe = walker.moving ? 0 : eating ? Math.round(Math.max(0, Math.sin(t/170)) * 7)        // peck, peck
+    : (asleep ? Math.sin(t/900) * 1.5 : Math.round(Math.sin(t/650) * 1.2));
+  const fx = walker.x, fy = walker.y;
+  // soft contact shadow exactly under the feet
+  g.fillStyle = 'rgba(45,22,10,.28)'; g.beginPath(); g.ellipse(fx, fy - 2, asleep ? 52 : 36, asleep ? 9 : 8, 0, 0, 7); g.fill();
+  g.save();
+  g.translate(fx, fy - m.bottom * SCALE + breathe);
+  const flip = walker.moving && walker.face < 0;
+  if (flip) g.scale(-1, 1);
+  g.drawImage(s, -m.feet_x * SCALE, 0, 64 * SCALE, 64 * SCALE);
   g.restore();
+  const top = fy - (m.bottom - 8) * SCALE;
   if (asleep){ g.fillStyle = '#dfe6ff'; g.font = 'bold 30px monospace'; const k = (t/700) % 3;
-    g.globalAlpha = 1 - (k%1)*.6; g.fillText('z', cx + 40 + k*10, fy - size + 20 - k*14); g.globalAlpha = 1; }
-  if (c.phase === 'ponder'){ g.fillStyle = '#fff'; g.font = 'bold 30px monospace'; g.fillText('...', cx + 30, fy - size + 20); }
-  return {cx, top: fy - size + 10, asleep};
+    g.globalAlpha = 1 - (k%1)*.6; g.fillText('z', fx + 50 + k*10, fy - 90 - k*16); g.globalAlpha = 1; }
+  if (c.phase === 'ponder'){ g.fillStyle = '#fff'; g.font = 'bold 30px monospace'; g.fillText('...', fx + 40, top + 10); }
+  return {cx: fx, top, asleep};
 }
 
 function bubble(text, cx, top, alpha){
@@ -269,6 +354,40 @@ function bubble(text, cx, top, alpha){
   g.restore();
 }
 
+// ---------- the room reacts: time of day, weather, and what Pip is doing ----------
+function reactLighting(t){
+  const c = S.creature, asleep = c.action === 'sleep' && c.phase === 'do';
+  const watching = c.action === 'watch' && c.phase === 'do', k = wxKind(), h = S.time.hour;
+  const wet = ['rain','storm','fog','snow'].includes(k);
+  const fl = 1 + Math.sin(t/180) * .06 + Math.sin(t/97) * .04;
+  if (!isNight()){
+    if (h >= 8 && h < 17 && !wet){                       // sunlight falling in from the window
+      g.save(); g.globalCompositeOperation = 'lighter';
+      const [x, y, w, hh] = ART.window, grd = g.createLinearGradient(0, y + hh, 0, 760);
+      grd.addColorStop(0, k === 'cloud' ? 'rgba(255,235,190,.10)' : 'rgba(255,230,170,.18)'); grd.addColorStop(1, 'rgba(255,230,170,0)');
+      g.fillStyle = grd; g.beginPath();
+      g.moveTo(x, y + hh); g.lineTo(x + w, y + hh); g.lineTo(x + w + 170, 760); g.lineTo(x - 60, 760); g.closePath(); g.fill();
+      g.restore();
+    }
+    if (h >= 7 && h < 9){ g.fillStyle = 'rgba(255,170,90,.08)'; g.fillRect(0, 0, IMG_W, IMG_H); }   // golden morning
+    if (wet){ g.fillStyle = 'rgba(30,45,80,.16)'; g.fillRect(0, 0, IMG_W, IMG_H); }                    // grey, rainy day
+    if (isDusk()){ g.fillStyle = 'rgba(200,100,40,.12)'; g.fillRect(0, 0, IMG_W, IMG_H); }
+    if (watching) glow(ART.tv[0] + ART.tv[2]/2, 520, 200, 'rgba(140,170,255,.10)');
+    return;
+  }
+  // night: dark room; Pip turns the fairy lights off when he goes to bed
+  g.fillStyle = asleep ? 'rgba(10,8,34,.64)' : 'rgba(14,10,40,.5)'; g.fillRect(0, 0, IMG_W, IMG_H);
+  if (!asleep) for (const [bx, by] of ART.bulbs) glow(bx, by, 46 * fl, 'rgba(255,214,130,.55)');
+  glow(...ART.lantern, (asleep ? 70 : 150) * fl, asleep ? 'rgba(255,160,70,.22)' : 'rgba(255,170,80,.42)');
+  glow(...ART.candle, 120 * fl, 'rgba(255,190,110,.42)');
+  if (watching){                                          // the TV lights up his corner
+    const flick = .8 + Math.random() * .3;
+    glow(ART.tv[0] + ART.tv[2]/2, ART.tv[1] + ART.tv[3]/2, 230 * flick, 'rgba(140,170,255,.30)');
+    glow(SPOTS.watch.x, SPOTS.watch.y - 60, 160 * flick, 'rgba(120,150,255,.16)');
+  }
+  if (c.action === 'read' && c.phase === 'do') glow(SPOTS.read.x, SPOTS.read.y - 70, 130 * fl, 'rgba(255,190,110,.18)');
+}
+
 function frame(t){
   if (S && ROOM.complete){
     g.clearRect(0, 0, IMG_W, IMG_H);
@@ -277,21 +396,16 @@ function frame(t){
     if (S.food <= 0){ const [bx, by] = ART.bowlFood; g.fillStyle = '#5068a8'; g.beginPath(); g.ellipse(bx, by, 30, 9, 0, 0, 7); g.fill(); }
     drawTV(t);
     const gifts = S.objects.filter(o => !BUILT_IN.has(o.kind) && !(o.kind === 'plant' && o.name === 'Little fern'));
-    const cy = S.creature.y;
-    gifts.filter(o => o.y <= cy).forEach(drawGift);
+    const wy = walker.y === null ? footY(S.creature.y) : walker.y;   // things behind Pip first, in front after
+    gifts.filter(o => footY(o.y) <= wy).forEach(drawGift);
     const pip = drawSpriteFor(S.creature, t);
-    gifts.filter(o => o.y > cy).forEach(drawGift);
+    gifts.filter(o => footY(o.y) > wy).forEach(drawGift);
     if (S.creature.action === 'listen' && S.creature.phase === 'do'){
       const [rx, ry] = ART.record, ph = (t/900) % 1; g.fillStyle = '#f2c14e'; g.font = 'bold 38px monospace';
       g.globalAlpha = 1 - ph; g.fillText('♪', rx - 20 + Math.sin(ph*6)*12, ry - ph*70);
       g.globalAlpha = 1 - ((ph+.5)%1); g.fillText('♫', rx + 25 + Math.sin(ph*5)*10, ry - ((ph+.5)%1)*70); g.globalAlpha = 1;
     }
-    if (isNight()){
-      g.fillStyle = 'rgba(14,10,40,.5)'; g.fillRect(0, 0, IMG_W, IMG_H);
-      const fl = 1 + Math.sin(t/180) * .06 + Math.sin(t/97) * .04;
-      for (const [bx, by] of ART.bulbs) glow(bx, by, 46 * fl, 'rgba(255,214,130,.55)');
-      glow(...ART.lantern, 150 * fl, 'rgba(255,170,80,.42)'); glow(...ART.candle, 120 * fl, 'rgba(255,190,110,.42)');
-    } else if (isDusk()){ g.fillStyle = 'rgba(200,100,40,.12)'; g.fillRect(0, 0, IMG_W, IMG_H); }
+    reactLighting(t);
     const c = S.creature, age = Date.now()/1000 - (c.thought_at||0);
     if (pip && c.thought && age < 25 && !pip.asleep) bubble(c.thought, pip.cx, pip.top, Math.min(1, (25-age)/4));
   }

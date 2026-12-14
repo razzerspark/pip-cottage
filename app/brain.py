@@ -14,6 +14,12 @@ from .config import CFG, load_soul
 KINDS = "food, book, toy, plant, lamp, decoration"
 
 
+def _clean(text):
+    """Remove any thinking the model leaked into its answer."""
+    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+    return re.sub(r"^.*?</think>", "", text, flags=re.S).strip()
+
+
 def _parse_json(text):
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
     m = re.search(r"\{.*\}", text, flags=re.S)
@@ -98,22 +104,25 @@ class Brain:
             raise
 
     async def _post(self, base, payload, json_mode):
+        if ":11434" in base:  # Ollama: use its own API, which can reliably switch thinking off and force JSON
+            return await self._post_ollama(base, payload, json_mode)
+
         async def once(p):
             r = await self.client.post(base.rstrip("/") + "/chat/completions", json=p,
                                        headers={"Authorization": f"Bearer {CFG.LLM_API_KEY}"})
             r.raise_for_status()
             msg = r.json()["choices"][0]["message"]
             return msg.get("content") or "", msg.get("reasoning_content") or msg.get("reasoning") or ""
+        payload = {k: v for k, v in payload.items() if k != "think"}
         if not json_mode:
             text, _ = await once(payload)
-            return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+            return _clean(text)
         text, thoughts = await once({**payload, "response_format": {"type": "json_object"}})
-        for candidate in (text, thoughts):  # some servers put the answer in a separate reasoning field
+        for candidate in (text, thoughts):
             try:
                 return _parse_json(candidate)
             except ValueError:
                 pass
-        # Empty or non-JSON answer (often the model "thought" until it ran out of room): ask once more, plainly.
         text, thoughts = await once(payload)
         for candidate in (text, thoughts):
             try:
@@ -121,6 +130,25 @@ class Brain:
             except ValueError:
                 pass
         raise ValueError(f"no JSON in reply: {(text or thoughts)[:120]!r}")
+
+    async def _post_ollama(self, base, payload, json_mode):
+        root = base.rstrip("/").removesuffix("/v1")
+        body = {"model": payload["model"], "messages": payload["messages"], "stream": False, "think": False,
+                "options": {"temperature": payload.get("temperature", 0.8), "num_predict": payload.get("max_tokens", 600)}}
+        if json_mode:
+            body["format"] = "json"
+        r = await self.client.post(root + "/api/chat", json=body)
+        if r.status_code == 400 and "think" in r.text.lower():  # model without a thinking switch
+            body.pop("think")
+            r = await self.client.post(root + "/api/chat", json=body)
+        r.raise_for_status()
+        text = (r.json().get("message") or {}).get("content") or ""
+        if not json_mode:
+            return _clean(text)
+        try:
+            return _parse_json(text)
+        except ValueError:
+            raise ValueError(f"no JSON in reply: {text[:120]!r}")
 
     async def decide(self, context, options):
         lines = "\n".join(f"- {o['id']}: {o['desc']}" for o in options)
