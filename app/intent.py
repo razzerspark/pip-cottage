@@ -14,9 +14,12 @@ ACTIVITIES = [
     ("campfire", r"camp ?fire|fire ?pit|bonfire|\bthe fire\b|marshmallow"),
     ("tend", r"vegetables?|\bveg(gies|gie)?\b|\btend\b|weeding|\bweeds?\b|harvest|\bcrops?\b|veg(etable)? ?(beds?|patch)|"
              r"water(ing)? the garden|garden beds?|tomatoes|carrots"),
+    ("rake", r"\brak(e|ing)\b|\bleaves\b|leaf pile"),
+    ("plant", r"plant(ing)? (some |the )?seeds|\bsow(ing)?\b|\bseeds\b"),
     ("flowers", r"\bflowers?\b|sunflowers?|lavender|smell the"),
     ("fridge", r"\bfridge\b"),
     ("wash", r"wash(ing)? ?up|\bdishes\b|\bthe sink\b|do the washing"),
+    ("cocoa", r"\bcocoa\b|hot choc(olate)?"),
     ("coffee", r"\bcoffee\b|\bcuppa\b|\btea\b|\bkettle\b|espresso|\blatte\b"),
     ("dine", r"(dinner|lunch|breakfast|tea|supper|a meal|meal) at the table|\bthe table\b|sit down (for|and eat)|proper meal"),
     ("cook", r"\bcook(ing)?\b|\bbak(e|ing)\b|\bstove\b|\boven\b|make (some |yourself |us |me )?(food|dinner|lunch|breakfast|supper|soup|pancakes|something to eat)"),

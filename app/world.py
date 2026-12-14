@@ -29,7 +29,8 @@ GOING = {"cook": "heading to the stove", "coffee": "going to make a coffee", "fr
          "eat": "going for a snack", "read": "going to read", "gaze": "going to the window",
          "water": "going to water the plant", "draw": "going to draw", "play": "going to play",
          "admire": "going to look at something", "sleep": "getting ready for bed", "wander": "pottering about",
-         "watch": "going to watch TV", "visit": "on the way", "listen": "going to put a record on", "think": "thinking", "chat": "chatting with you"}
+         "watch": "going to watch TV", "visit": "on the way",
+         "rake": "going to rake the leaves", "mail": "going to check the mailbox", "plant": "going to plant some seeds", "cocoa": "going to make a hot cocoa", "listen": "going to put a record on", "think": "thinking", "chat": "chatting with you"}
 
 ACTIONS = {
     "eat":    dict(kinds=("food_bowl",), dur=25, fx={"hunger": 45}, label="eating"),
@@ -53,6 +54,11 @@ ACTIONS = {
     "bees":       dict(kinds=(), room="garden", dur=120, fx={"fun": 9}, label="watching the bees"),
     "greenhouse": dict(kinds=(), room="garden", dur=300, fx={"fun": 12}, label="pottering in the greenhouse"),
     "stargaze":   dict(kinds=(), room="garden", dur=600, fx={"fun": 16, "energy": -2}, label="stargazing"),
+    "mail":   dict(kinds=(), room="garden", dur=70, fx={"fun": 10, "social": 10}, label="reading his post"),
+    # seasonal
+    "rake":   dict(kinds=(), room="garden", dur=240, fx={"fun": 10, "energy": -4}, label="raking up the leaves"),
+    "plant":  dict(kinds=(), room="garden", dur=240, fx={"fun": 12, "energy": -3}, label="planting seeds"),
+    "cocoa":  dict(kinds=(), room="kitchen", dur=150, fx={"energy": 8, "fun": 8}, label="making a hot cocoa"),
     "listen": dict(kinds=("radio",), dur=300, fx={"fun": 12}, label="listening to music"),
     "admire": dict(kinds=("decoration", "lamp"), dur=30, fx={"fun": 6}, label="admiring"),
     "sleep":  dict(kinds=("bed",), dur=None, fx={}, label="sleeping"),
@@ -67,6 +73,16 @@ DRAWING_IDEAS = ["a moon with a hat", "the fern, but enormous", "a map of somewh
                  "a house for a snail", "a self-portrait (flattering)"]
 IDLE_THOUGHTS = ["hm.", "what's out there, I wonder", "the floor is nice today", "I could do something...",
                  "la la la", "I should tidy. I won't.", "is it nearly snack time?"]
+
+
+SEASONS = ("spring", "summer", "autumn", "winter")
+_NORTH = {12: "winter", 1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "spring",
+          6: "summer", 7: "summer", 8: "summer", 9: "autumn", 10: "autumn", 11: "autumn"}
+_FLIP = {"winter": "summer", "summer": "winter", "spring": "autumn", "autumn": "spring"}
+SEASON_FEEL = {"spring": "Spring: blossom on the tree, seedlings coming up, fresh mornings.",
+               "summer": "Summer: long warm days, the vegetables are growing fast.",
+               "autumn": "Autumn: the tree has turned orange, leaves everywhere, cosy evenings.",
+               "winter": "Winter: snow on the garden, the pond is frozen, perfect for cocoa and books."}
 
 
 def _obj(kind, name, x, y, **meta):
@@ -120,6 +136,9 @@ class World:
         self.s = None
         self.signals = []  # things the main loop should hand to the brain
         self.weather = None  # live weather, filled in by main.fetch_weather
+        self.south = False   # southern hemisphere (from the weather's rough location), flips the seasons
+        self.season_override = None  # Settings → Display → Season
+        self.mail_waiting = False    # set by main: there's unread post in the mailbox
 
     # ---------- persistence ----------
     def load(self):
@@ -252,14 +271,49 @@ class World:
         if act["type"] == "sleep":
             self._maybe_diary()
 
+    def season(self):
+        """(season, day within it): from the real calendar, unless picked in Settings."""
+        d = now_local()
+        if self.season_override in SEASONS:   # picked in Settings: show a typical day of that season
+            return self.season_override, {"spring": 45, "summer": 50, "autumn": 20, "winter": 45}[self.season_override]
+        name = _NORTH[d.month]
+        if self.south:
+            name = _FLIP[name]
+        first = {"winter": 12, "spring": 3, "summer": 6, "autumn": 9}[_NORTH[d.month]]
+        months_in = (d.month - first) % 12
+        return name, months_in * 30 + d.day
+
+    def veg_stage(self):
+        """0 none (winter), 1 soil, 2 sprouts, 3 growing, 4 ripe. Harvesting resets it."""
+        name, day = self.season()
+        stage = {"spring": 1 if day < 25 else 2 if day < 55 else 3,
+                 "summer": 3 if day < 35 else 4, "autumn": 4 if day < 45 else 1, "winter": 0}[name]
+        if stage == 4 and self.s["meta"].get("harvested") == self._season_key():
+            stage = 3 if name == "summer" else 1
+        return stage
+
+    def _season_key(self):
+        return f"{now_local().year}-{self.season()[0]}"
+
     def wet(self):
         return bool(self.weather and self.weather.get("code", 0) >= 51)
 
     def available(self, a):
         h = now_local().hour
         room = ACTIONS[a].get("room")
-        if room == "garden" and self.wet():
-            return False  # stays in when it's raining, snowing or stormy
+        if room == "garden" and self.wet() and a != "mail":
+            return False  # stays in when it's raining, snowing or stormy (but nips out for the post)
+        if a == "mail":
+            return self.mail_waiting
+        season = self.season()[0]
+        if a in ("bees", "flowers", "tend") and season == "winter":
+            return False  # bees asleep, flowers gone, beds under snow
+        if a == "rake":
+            return season == "autumn" and 8 <= h < 18
+        if a == "plant":
+            return season == "spring" and 8 <= h < 18
+        if a == "cocoa":
+            return season == "winter" or (season == "autumn" and h >= 16)
         if a == "campfire":
             return 17 <= h < 23
         if a == "stargaze":
@@ -337,7 +391,20 @@ class World:
                 "tend": 22 + (100 - n["fun"]) * 0.3,
                 "flowers": 18, "bees": 16, "greenhouse": 18 + (100 - n["fun"]) * 0.2,
                 "stargaze": 30 + (100 - n["fun"]) * 0.3,
+                "rake": 34 + (100 - n["fun"]) * 0.3, "plant": 32 + (100 - n["fun"]) * 0.3,
+                "cocoa": 26 + (100 - n["energy"]) * 0.3,
+                "mail": 120,
             }.get(a, 0)
+            season = self.season()[0]
+            garden = ACTIONS.get(a, {}).get("room") == "garden"
+            if season == "winter" and garden and a not in ("stargaze", "campfire", "mail"):
+                s *= 0.45
+            elif season == "winter" and a in ("read", "watch"):
+                s += 10
+            elif season == "summer" and garden:
+                s += 10
+            elif season == "spring" and a in ("flowers", "plant", "bees"):
+                s += 8
             if a == self.c.get("last_action"):
                 s -= 25
             s += random.uniform(0, 25)
@@ -392,6 +459,20 @@ class World:
     def _finish(self, act):
         a, o = act["type"], self.obj(act.get("obj") or "")
         n = self.c["needs"]
+        if a == "tend" and self.veg_stage() == 4:
+            self.s["meta"]["harvested"] = self._season_key()
+            bowl = self.objs("food_bowl")
+            if bowl:
+                bowl[0]["meta"]["food"] = bowl[0]["meta"].get("food", 0) + 3
+            self.remember("harvested the vegetables! tomatoes, carrots and cabbages, all from my own garden.")
+        elif a == "rake":
+            self.remember("raked the leaves into a big pile. very tempted to jump in it.")
+        elif a == "plant":
+            self.remember("planted seeds in the vegetable beds. come on, little seeds.")
+        elif a == "cocoa":
+            self.remember("made a hot cocoa and held it with both wings. bliss.")
+        elif a == "mail":
+            self.signals.append(("read_mail", None))
         for k, v in ACTIONS[a]["fx"].items():
             n[k] = clamp(n[k] + v)
         if a == "eat" and o:
@@ -623,7 +704,7 @@ class World:
         w = self.weather
         wx = f" Outside the window: {w['desc']}, {w['temp']}°C, wind {w['wind']} km/h." if w else ""
         here = ROOM_NAMES[self.c.get("room", "living")]
-        return (f"It is {d.strftime('%A %d %B, %H:%M')} ({'night' if self.is_night() else 'day'}).{wx}\n"
+        return (f"It is {d.strftime('%A %d %B, %H:%M')} ({'night' if self.is_night() else 'day'}). {SEASON_FEEL[self.season()[0]]}{wx}\n"
                 f"You're in the {here}. Your home has a living room, a kitchen and a garden.\n"
                 f"Energy {words(n['energy'])}, fullness {words(n['hunger'])}, fun {words(n['fun'])}, "
                 f"company {words(n['social'])}. Mood: {self.mood()}. Currently: {doing}.\n"
@@ -663,4 +744,5 @@ class World:
             "time": {"hour": d.hour, "minute": d.minute, "text": d.strftime("%a %H:%M"), "night": self.is_night()},
             "room": {"w": W, "h": H, "floor_top": FLOOR_TOP},
             "weather": self.weather,
+            "season": self.season()[0], "veg": self.veg_stage(),
         }

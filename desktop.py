@@ -24,6 +24,8 @@ def data_dir():
 
 
 DATA = data_dir()
+# Pip's timeline page is written next to the .exe, so it's easy to find and open
+os.environ.setdefault("PIP_EXPORT_DIR", str(Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent))
 # A windowed .exe has no console: send prints and logs to a file instead of crashing.
 if sys.stdout is None or sys.stderr is None:
     sys.stdout = sys.stderr = open(DATA / "pip.log", "a", buffering=1, encoding="utf-8")
@@ -83,6 +85,14 @@ class Desktop:
         if self._window and bool(on) != self._fs:
             self._window.toggle_fullscreen()
             self._fs = bool(on)
+
+    def open_timeline(self):
+        """Open Pip's timeline page (the file next to the .exe) in the normal web browser."""
+        page = Path(os.environ.get("PIP_EXPORT_DIR", str(DATA))) / "Pips Timeline.html"
+        if page.exists():
+            webbrowser.open(page.as_uri())
+            return True
+        return False
 
     def set_size(self, w, h):
         if self._window:

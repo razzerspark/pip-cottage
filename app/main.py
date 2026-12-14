@@ -17,12 +17,51 @@ from .engine import Engine
 from . import updater, winsys
 from .config import CFG
 from . import intent, library, lookup as web, ollama_help
+from .mail import Mailbox, fallback_letter, PLACES
+from .timeline import Timeline, fallback_post
 from .memory import ChatLog, Notes, Store
 from .world import GRANTABLE, World
 
 CFG.DATA_DIR.mkdir(parents=True, exist_ok=True)
 store = Store(CFG.DATA_DIR)
 world = World(CFG.DATA_DIR / "world.json", store)
+mailbox = Mailbox(CFG.DATA_DIR / "mail.json", store)
+pending_replies = []   # (due time, letter id): Pip writing back to you
+timeline = Timeline(CFG.DATA_DIR / "timeline.json", store, CFG.DATA_DIR / "timeline_photos")
+if CFG.DESKTOP and os.environ.get("PIP_EXPORT_DIR"):
+    timeline.export_dir = os.environ["PIP_EXPORT_DIR"]
+
+
+def timeline_event(what, detail=""):
+    timeline.event(what, detail)
+
+
+async def maybe_post(now, force=False, photo=None):
+    """Now and then Pip posts about his day, from what he really did since his last post."""
+    since = [m for m in world.s["memories"] if m["t"] > timeline.d["last_post"]]
+    events = timeline.d["events"]
+    if not since and not events and not force:
+        timeline.skip(now)
+        return
+    if random.random() < 0.3 and not events and not force:   # posting should feel natural, not mandatory
+        timeline.skip(now)
+        return
+    season = world.season()[0]
+    text = ""
+    if CFG.LLM_ENABLED and brain.connected:
+        did = "\n".join(f"- {m['text']}" for m in since[-8:])
+        ev = "\n".join(f"- {e['what']}: {e['detail']}" for e in events)
+        try:
+            text = (await brain._call(
+                f"Write a short post for your own little social media page about your day (max 220 characters). "
+                f"Only about things you really did:\n{did}\n{ev}\nIt's {season}. First person, cosy, a bit funny if it fits, "
+                f"at most one emoji, no hashtags, don't mention {CFG.OWNER_NAME} by name. Write only the post.",
+                json_mode=False, max_tokens=90)).strip().strip('"')
+        except Exception:
+            text = ""
+    text = text or fallback_post(since)
+    timeline.name = CFG.CREATURE_NAME
+    timeline.add(text, season, world.c.get("room", "living"), want_photo=random.random() < 0.5 if photo is None else photo)
 chatlog = ChatLog(store)
 notes = Notes(store)
 _summarizing = False
@@ -30,7 +69,7 @@ brain: Brain = None  # created at startup
 PREFS_PATH = CFG.DATA_DIR / "prefs.json"
 PREF_DEFAULTS = {"creature_name": "", "owner_name": "", "chatterbox": False, "web_lookup": False, "describe_actions": False, "fullscreen": False, "window": "1180x760",
                  "quality": "medium", "update_check": True, "start_with_windows": False, "tray": False,
-                 "sound": True, "volume": 60, "mute_background": True}
+                 "sound": True, "volume": 60, "mute_background": True, "season": "auto"}
 update_state = {"check": None, "checked_at": 0, "installing": False, "progress": [0, 0], "error": "", "ready": ""}
 
 
@@ -80,7 +119,120 @@ async def discord(text):
         print("discord webhook failed:", e)
 
 
+async def write_letter(c, kind, place=None):
+    """A letter from one of Pip's friends, in their own voice; ready-written ones when there's no brain."""
+    season = world.season()[0]
+    if not (CFG.LLM_ENABLED and brain.connected):
+        return fallback_letter(c, season)
+    hist = mailbox.history_with(c["id"])
+    past = "\n".join(f"- {'you wrote' if l['from'] == c['id'] else 'Pip wrote'}: {l['body'][:220]}" for l in hist) or "- (this is your first letter)"
+    pip_news = "; ".join(m["text"] for m in world.s["memories"][-6:])
+    known = (f"\nThe ONLY things you know about yourself (use these, never invent other personal facts): {c.get('details') or c['who']}"
+             if c.get("added_by_you") else "")
+    system = (f"You are {c['name']}, a character in a cosy, gentle story. {c['who']}"
+              f"{(' You live in ' + c['where'] + '.') if c.get('where') else ''} Your voice: {c.get('voice', 'friendly')}.{known}\n"
+              f"You're writing to Pip, a small round golden owl who lives in a cottage with a garden.")
+    what = {"postcard": f"a postcard from a {place.replace('_', ' ')} you're visiting (30-60 words)",
+            "card": f"a short seasonal greeting card for the start of {season} (25-50 words)"}.get(kind, "a letter (50-110 words)")
+    prompt = (f"Write {what} to Pip. It's {season} where Pip lives.\nYour recent letters together:\n{past}\n"
+              f"What Pip has been up to lately: {pip_news}\n"
+              f"Rules: plain text, warm and in character, no lists, carry on naturally from your past letters, "
+              f"never mention AI or the real world, sign off as yourself. Write only the letter.")
+    try:
+        body = (await brain._call(prompt, json_mode=False, max_tokens=260, system=system)).strip()
+        return body if len(body) > 30 else fallback_letter(c, season)
+    except Exception:
+        return fallback_letter(c, season)
+
+
+async def deliver_mail(sender=None, kind=None):
+    c = mailbox.who(sender) if sender else mailbox.pick_sender()
+    if not c:
+        return None
+    kind = kind or ("postcard" if c.get("postcards") else "letter")
+    place = random.choice(PLACES) if kind == "postcard" else None
+    body = await write_letter(c, kind, place)
+    letter = mailbox.add(c["id"], "pip", body, kind=kind, place=place)
+    world.remember(f"the mailbox flag went up: a {kind} from {c['name']}!")
+    return letter
+
+
+async def read_mail():
+    """Pip has walked out and opened his post: he reacts, remembers it, and writes back to you if it's from you."""
+    for l in mailbox.unread_for_pip()[:2]:
+        name = l["from_name"]
+        reaction = ""
+        if CFG.LLM_ENABLED and brain.connected:
+            try:
+                reaction = (await brain._call(
+                    f"You just read this {l['kind']} from {name}:\n{l['body'][:900]}\n\nHow does it make you feel? "
+                    f"One short sentence, in your own voice. No asterisks.", json_mode=False, max_tokens=60)).strip().strip('"')
+            except Exception:
+                reaction = ""
+        reaction = reaction or random.choice([f"a {l['kind']} from {name}! that made my whole day.",
+                                              f"oh, {name}. I'm going to read that one again later.",
+                                              f"post from {name}! I love getting post."])
+        l["read_by_pip"], l["reaction"] = True, reaction[:200]
+        world.remember(f"read a {l['kind']} from {name}. {reaction}")
+        world.say(reaction)
+        if l["from"] == "owner":
+            pending_replies.append((time.time() + random.uniform(60, 180), l["id"]))
+        timeline_event(f"got a {l['kind']} from {name}", reaction)
+    mailbox.save()
+
+
+async def reply_to_owner(lid):
+    l = next((x for x in mailbox.d["letters"] if x["id"] == lid), None)
+    if not l:
+        return
+    body = ""
+    if CFG.LLM_ENABLED and brain.connected:
+        try:
+            body = (await brain._call(
+                f"{CFG.OWNER_NAME} wrote you this letter:\n{l['body'][:1200]}\n\nWrite a short letter back (40-90 words): "
+                f"warm, answer what they said, tell them one small thing from your day. Plain text, sign off 'Pip'.",
+                json_mode=False, max_tokens=220)).strip()
+        except Exception:
+            body = ""
+    body = body or (f"Dear {CFG.OWNER_NAME},\n\nThank you for your letter! I read it twice, once in the garden and once "
+                    f"with a cocoa. Write again soon, won't you?\n\nPip")
+    mailbox.add("pip", "owner", body, sender_name=CFG.CREATURE_NAME)
+    world.remember(f"wrote a letter back to {CFG.OWNER_NAME}.")
+
+
+_posting = False
+
+
+async def post_round(now):
+    """The postman: a letter now and then in the daytime, a card when the season changes, and Pip's replies to you."""
+    global _posting
+    if _posting:
+        return
+    _posting = True
+    try:
+        for due, lid in list(pending_replies):
+            if now >= due:
+                pending_replies.remove((due, lid))
+                await reply_to_owner(lid)
+        key = f"{time.localtime().tm_year}-{world.season()[0]}"
+        if not mailbox.d.get("season_greeted"):
+            mailbox.d["season_greeted"] = key          # first run: no card for a season that's already going
+        if mailbox.d.get("season_greeted") != key:
+            mailbox.d["season_greeted"] = key
+            await deliver_mail("grandma", "card")
+        elif mailbox.due(now) and 8 <= time.localtime().tm_hour < 20:
+            mailbox.schedule_next(now)
+            await deliver_mail()
+    except Exception as e:
+        print("post round failed:", repr(e))
+    finally:
+        _posting = False
+
+
 async def handle_signal(kind, arg):
+    if kind == "read_mail":
+        await read_mail()
+        return
     if kind == "decide":
         act, thought, idea = await brain.decide(world.context(), world.options())
         if world.c["action"] and world.c["action"]["phase"] == "ponder":
@@ -136,6 +288,7 @@ async def fetch_weather():
     try:
         async with httpx.AsyncClient(timeout=15) as c:
             lat, lon = await _locate(c)
+            world.south = float(lat) < 0
             url = (f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
                    "&current=temperature_2m,weather_code,is_day,wind_speed_10m")
             cur = (await c.get(url)).json()["current"]
@@ -197,6 +350,8 @@ async def update_loop():
 async def life_loop():
     last_save = time.time()
     last_weather = 0
+    last_mail_check = 0
+    last_post_check = 0
     last = time.time()
     while True:
         await asyncio.sleep(1)
@@ -213,6 +368,14 @@ async def life_loop():
             asyncio.create_task(fetch_weather())
         while world.signals:
             asyncio.create_task(handle_signal(*world.signals.pop(0)))
+        world.mail_waiting = bool(mailbox.unread_for_pip())
+        if now - last_post_check > 60:
+            last_post_check = now
+            if timeline.due(now):
+                asyncio.create_task(maybe_post(now))
+        if now - last_mail_check > 30:
+            last_mail_check = now
+            asyncio.create_task(post_round(now))
         if world.s["meta"].get("unsummarized", 0) >= 4:
             asyncio.create_task(maybe_remember())
         if now - last_save > 20:
@@ -225,6 +388,8 @@ async def lifespan(app):
     global brain, engine
     brain = Brain()
     world.load()
+    _s = load_prefs().get("season", "auto")
+    world.season_override = None if _s == "auto" else _s
     apply_names(load_prefs())
     if CFG.DESKTOP:
         brain.connected = False
@@ -300,6 +465,8 @@ async def state():
                   "error": brain.last_error, "model": brain.model_name, "source": brain.source,
                   "friendly": friendly(brain.last_error) if brain.status == "error" else ""}
     s["setup"] = engine.public() if engine else None
+    s["mail"] = {"unread_pip": len(mailbox.unread_for_pip()), "unread_owner": len(mailbox.unread_for_owner())}
+    s["timeline"] = {"want_photo": timeline.wanting_photo(), "posts": len(timeline.d["posts"])}
     s["about"] = {"data_dir": str(CFG.DATA_DIR), "desktop": CFG.DESKTOP,
                   "weather": (engine.prefs.get("weather", False) if engine else CFG.WEATHER != "off")}
     s["version"] = VERSION
@@ -311,10 +478,11 @@ def mood_line(chatty=True):
     w = world.weather
     act = world.public()["creature"]["label"]
     if not chatty:  # no hints about his own activities, so he talks about what you said
-        return f"It's {time.strftime('%A %H:%M')}" + (" at night." if world.is_night() else ".")
+        return f"It's {world.season()[0]}, {time.strftime('%A %H:%M')}" + (" at night." if world.is_night() else ".")
     media = [m["text"] for m in world.s["memories"] if m["text"].startswith(("watched ", "listened to ", "read \""))][-4:]
     lately = (" Lately you " + "; ".join(media) + ".") if media else ""
-    return (f"you're feeling {world.mood()} and were {act}.{lately} It's {time.strftime('%A %H:%M')}"
+    from .world import SEASON_FEEL
+    return (f"you're feeling {world.mood()} and were {act}.{lately} {SEASON_FEEL[world.season()[0]]} It's {time.strftime('%A %H:%M')}"
             f"{' at night' if world.is_night() else ''}." + (f" Outside it's {w['desc']}, {w['temp']}°C." if w else ""))
 
 
@@ -565,6 +733,7 @@ class SettingsIn(BaseModel):
     sound: bool | None = None
     volume: int | None = None
     mute_background: bool | None = None
+    season: str | None = None
 
 
 @app.get("/api/settings")
@@ -585,6 +754,10 @@ async def set_settings(body: SettingsIn):
         changes["creature_name"] = changes["creature_name"].strip()[:24] or "Pip"
     if "owner_name" in changes:
         changes["owner_name"] = changes["owner_name"].strip()[:24] or "friend"
+    if changes.get("season") not in (None, "auto", "spring", "summer", "autumn", "winter"):
+        raise HTTPException(400, "unknown season")
+    if "season" in changes:
+        world.season_override = None if changes["season"] == "auto" else changes["season"]
     if "volume" in changes:
         changes["volume"] = max(0, min(100, changes["volume"]))
     if changes.get("quality") not in (None, "low", "medium", "high"):
@@ -631,6 +804,110 @@ async def use_ollama():
 
 
 last_reply = {"secs": None, "t": 0}
+
+
+@app.get("/timeline")
+async def timeline_page():
+    from fastapi.responses import HTMLResponse
+    return HTMLResponse(timeline.page(lambda f: f"api/timeline/photo/{f}", CFG.CREATURE_NAME, offline=False))
+
+
+@app.get("/api/timeline/photo/{name}")
+async def timeline_photo(name: str):
+    import re as _re
+    if not _re.fullmatch(r"[0-9a-f]{8}\.jpg", name) or not (timeline.photos / name).exists():
+        raise HTTPException(404, "no such photo")
+    return FileResponse(timeline.photos / name)
+
+
+class PhotoIn(BaseModel):
+    data: str   # a JPEG data URL from the game window
+
+
+@app.post("/api/timeline/photo/{pid}")
+async def timeline_add_photo(pid: str, body: PhotoIn):
+    import base64 as _b64
+    if not body.data.startswith("data:image/jpeg;base64,") or len(body.data) > 3_000_000:
+        raise HTTPException(400, "expected a JPEG")
+    if not timeline.add_photo(pid, _b64.b64decode(body.data.split(",", 1)[1])):
+        raise HTTPException(404, "that post isn't waiting for a photo")
+    return {"ok": True}
+
+
+@app.post("/api/timeline/post_now")
+async def post_now():
+    """For testing: Pip posts straight away."""
+    timeline.d["last_post"] = 0
+    timeline.d["next_try"] = 0
+    await maybe_post(time.time() + 1, force=True, photo=True)
+    return {"ok": True, "posts": len(timeline.d["posts"])}
+
+
+@app.get("/api/mail")
+async def get_mail():
+    return mailbox.public()
+
+
+@app.post("/api/mail/{lid}/read")
+async def mark_read(lid: str):
+    for l in mailbox.d["letters"]:
+        if l["id"] == lid:
+            l["read_by_owner"] = True
+    mailbox.save()
+    return {"ok": True}
+
+
+class LetterIn(BaseModel):
+    body: str
+
+
+@app.post("/api/mail/write")
+async def write_to_pip(body: LetterIn):
+    text = body.body.strip()
+    if not text:
+        raise HTTPException(400, "empty letter")
+    l = mailbox.add("owner", "pip", text[:2000], sender_name=CFG.OWNER_NAME)
+    l["read_by_owner"] = True
+    mailbox.save()
+    world.remember(f"heard the mailbox clink: {CFG.OWNER_NAME} sent me a letter!")
+    return {"ok": True}
+
+
+@app.post("/api/mail/deliver_now")
+async def deliver_now():
+    """For testing: the postman comes straight away."""
+    l = await deliver_mail()
+    return {"ok": bool(l)}
+
+
+class FriendIn(BaseModel):
+    name: str
+    who: str = ""
+    details: str = ""
+
+
+@app.post("/api/friends")
+async def add_friend(body: FriendIn):
+    if not body.name.strip():
+        raise HTTPException(400, "a friend needs a name")
+    c = mailbox.add_friend(body.name, body.who, body.details)
+    world.remember(f"heard about someone new: {c['name']}. I hope they write!")
+    return c
+
+
+@app.post("/api/friends/{cid}")
+async def edit_friend(cid: str, body: FriendIn):
+    c = mailbox.update_friend(cid, body.name, body.who, body.details)
+    if not c:
+        raise HTTPException(404, "only friends you added can be changed")
+    return c
+
+
+@app.delete("/api/friends/{cid}")
+async def remove_friend(cid: str):
+    if not mailbox.remove_friend(cid):
+        raise HTTPException(404, "only friends you added can be removed")
+    return {"ok": True}
 
 
 def friendly(err):

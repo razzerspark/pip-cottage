@@ -44,3 +44,10 @@ downloaded brain.
 ## About the AI
 Pip is an AI character. It stays in character, but if you sincerely ask whether you're talking to
 an AI, it will tell you the truth. The app itself was built with Claude, Anthropic's AI.
+
+
+## Pip's mail, friends and timeline
+
+- **Letters** (`mail.json` in Pip's data folder) are written on your PC by Pip's brain, or picked from ready-written ones when there's no brain. They're fiction: nobody real sends or receives them, and nothing is posted anywhere.
+- **Friends you add** to Pip's world are saved in the same file, built only from what you type in the Add a friend form. Pip never turns people from your chats into characters by himself. Remove a friend and their letters go too.
+- **Pip's timeline** (`timeline.json`, photos in `timeline_photos`) stays on your PC. The desktop app also writes `Pips Timeline.html` and a `Pips Timeline files` folder next to the app so you can open the page in your browser. It isn't uploaded or shared anywhere.

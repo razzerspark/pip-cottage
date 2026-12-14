@@ -70,6 +70,20 @@
   .checks { list-style:none; padding:0; margin:8px 0; } .checks li { padding:6px 0; border-bottom:1px solid var(--line); }
   .checks small { display:block; color:var(--dim); }
   .help h3 { margin:16px 0 4px; } .help p, .help li { color:var(--dim); } .help b { color:var(--text); }
+  .fic { font-size:12px; color:var(--dim); border-left:3px solid var(--line); padding-left:8px; }
+  .write textarea, .addf textarea, .addf input, .friend input, .friend textarea { width:100%; box-sizing:border-box; background:#151120; color:var(--text);
+    border:1px solid var(--line); border-radius:6px; padding:7px; font:inherit; margin:3px 0; }
+  .write textarea { min-height:70px; }
+  .letter { display:flex; gap:10px; padding:8px; border:1px solid var(--line); border-radius:8px; margin:6px 0; cursor:pointer; }
+  .letter.unread { border-color:#f2c14e; } .letter img, .friend img { width:40px; height:40px; border-radius:8px; image-rendering:pixelated; flex:none; }
+  .letter .me, .friend .me { width:40px; height:40px; border-radius:8px; background:#2b2238; display:grid; place-items:center; flex:none; }
+  .letter .lt { flex:1; min-width:0; } .letter .kind, .friend .kind { font-size:11px; color:var(--dim); border:1px solid var(--line); border-radius:6px; padding:0 5px; }
+  .letter .when { font-size:11px; color:var(--dim); float:right; } .letter .dot { font-size:10px; background:#f2c14e; color:#221; border-radius:6px; padding:0 5px; }
+  .letter .peek { color:var(--dim); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .letter .paper { white-space:pre-wrap; background:#f3e8cf; color:#3a2a1a; border-radius:6px; padding:12px; margin-top:6px; font-family:Georgia, serif; line-height:1.5; }
+  .letter .react { font-size:12px; color:var(--dim); margin-top:5px; font-style:italic; }
+  .friend { display:flex; gap:10px; padding:6px 0; border-bottom:1px solid var(--line); } .friend .ff { flex:1; }
+  .addf summary { cursor:pointer; color:var(--acc); margin:10px 0; }
   .bigbar { height:12px; background:#151120; border-radius:6px; overflow:hidden; margin:10px 0 4px; }
   .bigbar span { display:block; height:100%; width:0; background:var(--acc); transition:width .5s; }
   .row { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
@@ -149,6 +163,7 @@
       <button data-t="mem">memories</button>
       <button data-t="diary">diary</button>
       <button data-t="log">life log</button>
+      <button data-t="mail">mail<span class="badge" id="mailn" style="display:none"></span></button>
       <button data-t="gift">gift</button>
     </div>
     <div class="pane on" id="p-chat">
@@ -158,6 +173,7 @@
     <div class="pane" id="p-req"></div>
     <div class="pane" id="p-mem"></div>
     <div class="pane" id="p-diary"></div>
+    <div class="pane" id="p-mail"></div>
     <div class="pane" id="p-log"></div>
     <div class="pane about" id="p-about"></div>
     <div class="pane" id="p-gift">
@@ -207,7 +223,7 @@ const R = {
     zones: [{x1: 478, x2: 1042, y1: 628, y2: 858},    // dining table + both chairs
             {x1: 1262, x2: 1500, y1: 550, y2: 772},   // glass-front cabinet
             {x1: 195, x2: 322, y1: 852, y2: 932}],    // food bowl
-    spots: { fridge: {x: 268, y: 590}, wash: {x: 528, y: 588}, cook: {x: 922, y: 592}, coffee: {x: 1150, y: 588},
+    spots: { cocoa: {x: 1150, y: 588}, fridge: {x: 268, y: 590}, wash: {x: 528, y: 588}, cook: {x: 922, y: 592}, coffee: {x: 1150, y: 588},
              dine: {x: 760, y: 912}, eat: {x: 362, y: 905} },
     doors: { living: {inside: {x: 105, y: 790}, outside: {x: -90, y: 790}} } },
   garden: { name: 'Garden', img: img('static/garden.webp'), w: 1536, h: 1024, scale: 1.9,
@@ -229,12 +245,23 @@ const R = {
             {x1: 1222, x2: 1338, y1: 706, y2: 795},   // white flowers
             {x1: 945, x2: 1495, y1: 782, y2: 885},    // shrubs + lavender along the fence
             {x1: 636, x2: 708, y1: 688, y2: 885},     // arch, left post
-            {x1: 832, x2: 898, y1: 688, y2: 885}],    // arch, right post
+            {x1: 832, x2: 898, y1: 688, y2: 885},     // arch, right post
+            {x1: 930, x2: 992, y1: 742, y2: 786}],    // the mailbox post
     nav: [{x: 395, y: 398}, {x: 395, y: 546}, {x: 330, y: 400}, {x: 540, y: 425}],   // the gap between fire pit and bench
     spots: { campfire: {x: 316, y: 432}, pond: {x: 462, y: 652}, tend: {x: 1140, y: 716}, flowers: {x: 726, y: 420},
+             rake: {x: 790, y: 660}, plant: {x: 1100, y: 716}, mail: {x: 1035, y: 760},
              bees: {x: 1180, y: 742}, greenhouse: {x: 1322, y: 418}, stargaze: {x: 800, y: 560} },
     doors: { living: {inside: {x: 930, y: 400}, outside: {x: 930, y: 384}, fade: true} } },
 };
+// the garden changes with the seasons (same layout, so Pip's paths never change); the vegetables grow on top
+const SEASON_IMG = {}; for (const k of ['spring','summer','autumn','winter']) SEASON_IMG[k] = img(`static/art/garden_${k}.webp`);
+const VEG = [null, 1, 2, 3, 4].map(i => i && img(`static/art/veg_stage${i}.png`));
+const season = () => (S && S.season) || 'summer';
+const MAILBOX = {empty: img('static/art/mailbox_empty.png'), full: img('static/art/mailbox_new_mail.png')};
+function drawMailbox(){                                    // stands by the gate path; the flag goes up when there's post
+  const m = S.mail && S.mail.unread_pip ? MAILBOX.full : MAILBOX.empty;
+  if (m.complete && m.naturalWidth){ g.imageSmoothingEnabled = false; g.drawImage(m, 960 - 47, 780 - 128, 94, 128); }
+}
 const NEXT = (from, to) => from === to ? to : (from === 'living' ? to : 'living');   // the living room is the hub
 let view = null, follow = true;   // which room is on screen; follows Pip unless you pick one
 
@@ -422,7 +449,10 @@ function spriteName(c, t){
   if (doing && ['eat','dine'].includes(c.action)) return 'pip_eating';
   if (doing && ['water','tend'].includes(c.action)) return 'pip_watering';
   if (doing && c.action === 'draw') return 'pip_drawing';
-  if (doing && c.action === 'coffee') return 'pip_holding_mug';
+  if (doing && ['coffee','cocoa'].includes(c.action)) return 'pip_holding_mug';
+  if (doing && c.action === 'rake') return 'pip_raking';
+  if (doing && c.action === 'mail') return 'pip_reading_letter';
+  if (doing && c.action === 'plant') return 'pip_watering';
   if (c.phase === 'ponder' || c.action === 'think' || (doing && c.action === 'greenhouse')) return 'thinking';
   if (doing && c.action === 'read') return 'reading';
   if (doing && ['watch','campfire','stargaze'].includes(c.action)) return 'watching_tv';
@@ -625,7 +655,8 @@ const G_BULBS = [[154,383],[179,365],[214,373],[252,375],[291,372],[334,363]];
 const G_LANTERNS = [[615,243],[837,240],[1021,245],[1030,503],[1012,665],[525,620],[624,878],[914,872]];
 const outsideDry = () => !['rain','storm','snow'].includes(wxKind());
 function drawGarden(t, c){
-  const night = isNight();
+  const night = isNight(), sea = season();
+  if (sea === 'winter'){ drawSeasonFx(t, sea); return; }   // waterfall and pond are frozen, bees are asleep
   for (let i = 0; i < 7; i++){ const yy = 592 + ((t / 9 + i * 13) % 74); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(208 + (i * 7) % 42, yy, 2, 8); }  // waterfall
   for (let i = 0; i < 2; i++){ const r = ((t / 900) + i / 2) % 1; g.strokeStyle = `rgba(255,255,255,${.5 * (1 - r)})`; g.lineWidth = 2; g.beginPath(); g.ellipse(232, 682, 14 + r * 40, 4 + r * 10, 0, 0, 7); g.stroke(); }
   const a = t / 5200, kx = 300 + Math.cos(a) * 170, ky = 770 + Math.sin(a) * 45, dir = -Math.sin(a) > 0 ? 1 : -1;   // a koi gliding about
@@ -641,6 +672,23 @@ function drawGarden(t, c){
       g.fillStyle = '#ffd23f'; g.fillRect(bx, by, 5, 4); g.fillStyle = '#2b2118'; g.fillRect(bx + 2, by, 1, 4); }       // bees
     const bt = t / 900, bx = 735 + Math.cos(bt) * 60, by = 350 + Math.sin(bt * 2) * 20, fl = Math.abs(Math.sin(t / 90)) * 6 + 2;   // butterfly
     g.fillStyle = '#f6a6e0'; g.fillRect(bx - fl, by - 3, fl, 6); g.fillRect(bx + 2, by - 3, fl, 6); g.fillStyle = '#3a2618'; g.fillRect(bx, by - 3, 2, 7);
+  }
+  drawSeasonFx(t, sea);
+}
+function drawSeasonFx(t, sea){
+  if (sea === 'winter' && !['rain','storm'].includes(wxKind())){           // gentle snowfall
+    g.fillStyle = 'rgba(255,255,255,.9)';
+    for (let i = 0; i < 70; i++) g.fillRect((i * 173 + Math.sin(t / 1100 + i) * 24 + 1536) % 1536, (i * 89 + t * .05) % 1024, 4, 4);
+  }
+  if (sea === 'autumn'){                                                    // leaves drifting down
+    const cols = ['#d9662a', '#e8952e', '#b8401f', '#f2c14e'];
+    for (let i = 0; i < 16; i++){ const y = (i * 97 + t * .045) % 1024, x = (i * 211 + Math.sin(t / 700 + i) * 40) % 1536;
+      g.fillStyle = cols[i % 4]; g.save(); g.translate(x, y); g.rotate(Math.sin(t / 400 + i)); g.fillRect(-4, -2, 8, 4); g.restore(); }
+  }
+  if (sea === 'spring'){                                                    // blossom petals from the tree
+    g.fillStyle = 'rgba(255,190,220,.9)';
+    for (let i = 0; i < 14; i++){ const life = ((t / 9000) + i / 14) % 1;
+      g.fillRect(60 + (i * 37) % 360 + life * 260 + Math.sin(t / 500 + i) * 14, 80 + life * 520, 5, 4); }
   }
 }
 function drawCampfire(t){                               // drawn after Pip: he sits on the far side of the fire
@@ -683,7 +731,9 @@ function frame(t){
     const r = R[view];
     if (r.img.complete){
       g.clearRect(0, 0, cv.width, cv.height);
-      g.drawImage(r.img, 0, 0, r.w, r.h);
+      const bg = view === 'garden' && SEASON_IMG[season()].complete && SEASON_IMG[season()].naturalWidth ? SEASON_IMG[season()] : r.img;
+      g.drawImage(bg, 0, 0, r.w, r.h);
+      if (view === 'garden' && S.veg && VEG[S.veg] && VEG[S.veg].complete) g.drawImage(VEG[S.veg], 952, 452);
       let pip = null;
       if (view === 'living'){
         drawWindow(t);
@@ -703,7 +753,8 @@ function frame(t){
       } else if (view === 'kitchen'){
         drawKitchen(t, c); pip = drawSpriteFor(c, t); lightKitchen(t);
       } else {
-        drawGarden(t, c); pip = drawSpriteFor(c, t); drawCampfire(t); lightGarden(t);
+        const pipBehind = walker.room === 'garden' && walker.y < 780 && walker.x > 880 && walker.x < 1040;
+        drawGarden(t, c); if (!pipBehind) drawMailbox(); pip = drawSpriteFor(c, t); if (pipBehind) drawMailbox(); drawCampfire(t); lightGarden(t);
       }
       const age = Date.now()/1000 - (c.thought_at||0);
       if (pip && c.thought && age < 25 && !pip.asleep) bubble(c.thought, pip.cx, pip.top, Math.min(1, (25-age)/4) * walker.fade);
@@ -751,6 +802,10 @@ function render(){
       `<div style="color:var(--dim)">${S.name} hasn't talked to anyone yet. Say hello.</div>`;
     log.scrollTop = log.scrollHeight; lastChatLen = chatKey;
   }
+  const mn = document.getElementById('mailn'), mu = S.mail ? S.mail.unread_owner : 0;
+  mn.style.display = mu ? '' : 'none'; mn.textContent = mu;
+  if (tab === 'mail' && S.mail && S.mail.unread_owner + S.mail.unread_pip * 100 !== lastMailKey) renderMail();
+  maybeSnap();
   const pend = S.requests.filter(r=>r.status==='pending').length, rn = document.getElementById('reqn');
   rn.style.display = pend ? '' : 'none'; rn.textContent = pend;
   if (tab==='req' && !document.activeElement?.classList.contains('note')){
@@ -910,6 +965,7 @@ function drawMenu(){
         <button class="primary" onclick="closeMenu()">Continue</button>
         <button onclick="openMenu('settings')">Settings</button>
         <button onclick="openMenu('updates')">Updates${upd && upd.check && upd.check.available ? ' <span class="badge">new</span>' : ''}</button>
+        <button onclick="openTimeline()">${esc(S ? S.name : 'Pip')}'s timeline</button>
         <button onclick="openMenu('help')">Help</button>
         <button onclick="openMenu('about')">About &amp; privacy</button>
         ${desk() ? `<button onclick="quitApp()">Quit</button>` : ''}
@@ -949,6 +1005,8 @@ function drawMenu(){
     <div class="set"><div class="what">Fullscreen<small>Also F11. Esc opens this menu.</small></div>${sw('s-fs', SET.fullscreen, !desk())}</div>
     <div class="set"><div class="what">Window size<small>${desk() ? 'When not fullscreen.' : 'Only in the desktop app.'}</small></div>
       <select id="s-win" ${desk()?'':'disabled'}>${['1180x760','1440x900','1600x1000','1920x1080'].map(v=>`<option ${v===SET.window?'selected':''}>${v}</option>`).join('')}</select></div>
+    <div class="set"><div class="what">Season<small>Automatic follows the real calendar (flipped for the southern hemisphere when weather is on). Pick one to see it now.</small></div>
+      <select id="s-season">${['auto','spring','summer','autumn','winter'].map(v=>`<option value="${v}" ${v===(SET.season||'auto')?'selected':''}>${v==='auto'?'Automatic':v[0].toUpperCase()+v.slice(1)}</option>`).join('')}</select></div>
     <div class="set"><div class="what">3D graphics quality<small>For the 3D cottage coming in Pip 2.0. Lower is kinder to older PCs.</small></div>
       <select id="s-q">${['low','medium','high'].map(v=>`<option ${v===SET.quality?'selected':''}>${v}</option>`).join('')}</select></div>`;
   if (setTab === 'sound') body = `
@@ -999,7 +1057,7 @@ function drawMenu(){
   if (vol){ vol.oninput = () => { sndInit(); SND.vol = +vol.value; document.getElementById('s-volv').textContent = vol.value + '%'; sndApply(); };
             vol.onchange = () => setPref({volume: +vol.value}); }
   const sel = (id, key) => { const el = document.getElementById(id); if (el) el.onchange = () => setPref({[key]: el.value}); };
-  sel('s-win', 'window'); sel('s-q', 'quality');
+  sel('s-win', 'window'); sel('s-q', 'quality'); sel('s-season', 'season');
   const btn = (id, f) => { const el = document.getElementById(id); if (el) el.onclick = f; };
   btn('s-names', () => setPref({creature_name: document.getElementById('s-cn').value, owner_name: document.getElementById('s-on').value}));
   btn('s-soulsave', async () => { await post('api/settings/soul', {text: document.getElementById('s-soul').value}); openMenu('settings'); });
@@ -1066,18 +1124,22 @@ setTimeout(sayHello, 1500);
 async function poll(){
   try { S = await (await fetch('api/state')).json(); render(); renderSetup();
     if (!menuShownOnce && S.about && S.about.desktop && S.setup && !['needs_setup','downloading','starting','error'].includes(S.setup.status) && S.setup.status !== 'idle') {
-      menuShownOnce = true; window.UPD = await getJSON('api/update'); openMenu('main'); }  } catch(e) {}
+      menuShownOnce = true; window.UPD = await getJSON('api/update');
+      // the menu only opens by itself when there's an update to offer; otherwise the game just starts
+      if (window.UPD && window.UPD.check && window.UPD.check.available) openMenu('main'); }  } catch(e) {}
   setTimeout(poll, 1000);
 }
 async function post(url, body){ const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}); return r.json(); }
 async function decide(id, approve){ const n = document.getElementById('n-'+id); await post('api/requests/'+id, {approve, note: n ? n.value : ''}); document.activeElement?.blur(); }
 
+function showTab(t){ const b = document.querySelector(`.tabs button[data-t="${t}"]`); if (b) b.click(); }
 document.querySelectorAll('.tabs button').forEach(b=> b.onclick = ()=>{
   tab = b.dataset.t;
   document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on', x===b));
   document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on', p.id==='p-'+tab));
   if (S) render();
   if (tab === 'mem') renderMem();
+  if (tab === 'mail') renderMail();
 });
 document.getElementById('chatform').onsubmit = async e => {
   e.preventDefault(); const i = document.getElementById('chatin'), text = i.value.trim(); if (!text) return;
@@ -1118,12 +1180,14 @@ const HOT = {
     {a: 'visit:living', l: 'go to the living room', x1: 0, y1: 590, x2: 92, y2: 920},
   ],
   garden: [
+    {a: 'open:mail', full: 'Open the mailbox', x1: 913, y1: 652, x2: 1007, y2: 780},
     {a: 'campfire', l: 'sit by the campfire', x1: 58, y1: 378, x2: 528, y2: 540},
     {a: 'pond', l: 'watch the koi from the dock', x1: 78, y1: 566, x2: 612, y2: 882},
-    {a: 'tend', l: 'tend the vegetables', x1: 958, y1: 448, x2: 1322, y2: 692},
-    {a: 'flowers', l: 'smell the flowers', x1: 568, y1: 288, x2: 882, y2: 406},
-    {a: 'flowers', l: 'smell the sunflowers', x1: 1352, y1: 418, x2: 1492, y2: 640},
-    {a: 'bees', l: 'visit the bees', x1: 1342, y1: 638, x2: 1448, y2: 772},
+    {a: 'tend', l: 'tend the vegetables', x1: 958, y1: 448, x2: 1322, y2: 692, not: ['winter']},
+    {a: 'flowers', l: 'smell the flowers', x1: 568, y1: 288, x2: 882, y2: 406, not: ['winter']},
+    {a: 'flowers', l: 'smell the sunflowers', x1: 1352, y1: 418, x2: 1492, y2: 640, not: ['winter']},
+    {a: 'bees', l: 'visit the bees', x1: 1342, y1: 638, x2: 1448, y2: 772, not: ['winter']},
+    {a: 'rake', l: 'rake up the leaves', x1: 720, y1: 600, x2: 850, y2: 680, not: ['spring', 'summer', 'winter']},
     {a: 'greenhouse', l: 'potter in the greenhouse', x1: 1214, y1: 98, x2: 1472, y2: 410},
     {a: 'stargaze', l: 'look at the stars', x1: 690, y1: 418, x2: 942, y2: 662, night: true},
     {a: 'visit:living', l: 'go back inside', x1: 882, y1: 236, x2: 978, y2: 370},
@@ -1133,7 +1197,7 @@ let hover = null, ripple = null;
 function artPos(e){ const r = cv.getBoundingClientRect(); return {x: (e.clientX - r.left) / r.width * cv.width, y: (e.clientY - r.top) / r.height * cv.height}; }
 function hotAt(p){
   if (!S || !view) return null;
-  return (HOT[view] || []).find(h => (!h.night || isNight()) && p.x >= h.x1 && p.x <= h.x2 && p.y >= h.y1 && p.y <= h.y2) || null;
+  return (HOT[view] || []).find(h => (!h.night || isNight()) && !(h.not || []).includes(season()) && p.x >= h.x1 && p.x <= h.x2 && p.y >= h.y1 && p.y <= h.y2) || null;
 }
 cv.addEventListener('mousemove', e => { hover = hotAt(artPos(e)); cv.style.cursor = hover ? 'pointer' : ''; });
 cv.addEventListener('mouseleave', () => { hover = null; cv.style.cursor = ''; });
@@ -1141,6 +1205,7 @@ cv.addEventListener('click', async e => {
   const p = artPos(e), h = hotAt(p);
   if (!h) return;
   ripple = {x: p.x, y: p.y, t0: performance.now()}; sndClick();
+  if (h.a.startsWith('open:')) return showTab(h.a.slice(5));
   askPip(h.a, h.room);
 });
 async function askPip(action, room){
@@ -1160,7 +1225,7 @@ function drawHover(t){
   g.save();
   g.strokeStyle = `rgba(255,236,180,${.55 + .25 * Math.sin(t / 250)})`; g.lineWidth = 4; g.setLineDash([14, 10]); g.lineDashOffset = -t / 40;
   rrect(h.x1, h.y1, h.x2 - h.x1, h.y2 - h.y1, 14); g.stroke(); g.setLineDash([]);
-  const label = `Ask ${S.name} to ${h.l}`;
+  const label = h.full || `Ask ${S.name} to ${h.l}`;
   g.font = 'bold 30px ui-monospace, Consolas, monospace';
   const tw = g.measureText(label).width;
   const lx = Math.max(10, Math.min(cv.width - tw - 38, (h.x1 + h.x2) / 2 - tw / 2 - 14));
@@ -1318,9 +1383,10 @@ function sndUpdate(t){
   setL('rainIn', wet ? (view === 'living' ? .07 : view === 'kitchen' ? .05 : 0) * (k === 'storm' ? 1.5 : 1) : 0);
   setL('rainOut', wet ? here('garden') * .13 * (k === 'storm' ? 1.5 : 1) : 0);
   setL('wind', here('garden') * (k === 'storm' ? .14 : .05));
-  setL('waterfall', here('garden') * .045);
+  const sea = season();
+  setL('waterfall', sea === 'winter' ? 0 : here('garden') * .045);
   setL('fire', here('garden') * (lit ? .07 : .035));
-  setL('bees', !night && !wet ? here('garden') * (at('bees') ? .028 : .009) : 0);
+  setL('bees', !night && !wet && sea !== 'winter' ? here('garden') * (at('bees') ? .028 : .009) : 0);
   setL('tvHiss', at('watch') ? .012 : 0);
   setL('tvTalk', at('watch') ? .08 * (.55 + .45 * Math.sin(t / 900) * Math.sin(t / 370)) : 0, .08);
   setL('breath', at('sleep') ? .09 : 0);
@@ -1335,16 +1401,16 @@ function sndUpdate(t){
   if (doingHere(c, 'listen') && view === 'living'){ let a; if ((a = due('crackle', .05, .45))) burst(a, .006, .03 + Math.random() * .03, ['highpass', 3000]); }
   // little moments
   let a;
-  if (!night && !wet && view !== 'kitchen' && (a = due('bird', 1.5, 7))){          // birdsong (muffled through the living room window)
+  if (!night && !wet && view !== 'kitchen' && (a = due('bird', sea === 'winter' ? 6 : 1.5, sea === 'winter' ? 20 : 7))){          // birdsong (muffled through the living room window)
     const v = view === 'garden' ? .035 : .008, base = 2200 + Math.random() * 2000, n = 2 + Math.floor(Math.random() * 5), up = Math.random() < .5;
     for (let i = 0; i < n; i++){ const d = .05 + Math.random() * .07, f = base * (1 + (Math.random() - .5) * .3); blip(a, f, up ? f * 1.4 : f * .7, d, v); a += d + .05 + Math.random() * .08; }
   }
-  if (night && !wet && view !== 'kitchen' && (a = due('cricket', .7, 1.6))){       // crickets at night
+  if (night && !wet && sea !== 'winter' && view !== 'kitchen' && (a = due('cricket', .7, 1.6))){       // crickets at night
     const v = view === 'garden' ? .022 : .005, f = Math.random() < .5 ? 4400 : 3900;
     for (let i = 0; i < 3; i++) blip(a + i * .05, f, f, .022, v);
   }
   if (view === 'garden' && (a = due('pop', .05, lit ? .4 : .9))) burst(a, .008 + Math.random() * .014, (lit ? .05 : .025) + Math.random() * .07, ['highpass', 1300]);   // the fire crackles
-  if (view === 'garden' && !wet && (a = due('plip', 1.2, 5))) blip(a, 600 + Math.random() * 500, 1300, .06, .02);   // the koi break the surface
+  if (view === 'garden' && !wet && sea !== 'winter' && (a = due('plip', 1.2, 5))) blip(a, 600 + Math.random() * 500, 1300, .06, .02);   // the koi break the surface
   if (k === 'storm' && (a = due('thunder', 14, 40))) burst(a, 3, view === 'garden' ? .5 : .25, ['lowpass', 140], 'brown', .3);
   if (view === 'kitchen' && (a = due('bubble', at('cook') ? .07 : .5, at('cook') ? .25 : 1.8))) { const f = 240 + Math.random() * 300; blip(a, f, f * 1.9, .05, at('cook') ? .05 : .015); }
   if (at('coffee') && (a = due('drip', .25, .8))) blip(a, 900, 1500, .03, .045);
@@ -1429,6 +1495,98 @@ async function runChecks(id){
   const r = await getJSON('api/check'), icon = {good: '✅', warn: '⚠️', bad: '❌', info: 'ℹ️'};
   box.innerHTML = `<ul class="checks">${r.checks.map(c => `<li>${icon[c.ok] || ''} <b>${esc(c.what)}</b>: ${esc(c.says)}${c.fix ? `<small>${esc(c.fix)}</small>` : ''}</li>`).join('')}</ul>
     <div class="row"><button class="ghost" onclick="runChecks('${id}')">Check again</button></div>`;
+}
+
+// ---------- the mailbox: letters, writing to Pip, and Pip's friends ----------
+let MAIL = null, lastMailKey = -1, openLetter = null, editFriend = null;
+const portrait = (who) => {
+  if (who === 'owner') return '';
+  if (who === 'pip') return 'static/art/pip_avatar.png';
+  const c = MAIL && MAIL.cast.find(c => c.id === who);
+  return c && c.portrait ? `static/art/${c.portrait}` : '';
+};
+async function renderMail(){
+  MAIL = await getJSON('api/mail');
+  lastMailKey = S && S.mail ? S.mail.unread_owner + S.mail.unread_pip * 100 : -1;
+  const box = document.getElementById('p-mail'), name = esc(S.name), where = S.about && S.about.desktop ? 'PC' : 'server';
+  const letters = MAIL.letters.map(l => {
+    const pic = portrait(l.from), open = openLetter === l.id, unread = !l.read_by_owner;
+    const to = l.to === 'pip' ? name : l.to === 'owner' ? 'you' : esc(l.to);
+    return `<div class="letter ${unread ? 'unread' : ''}" onclick="toggleLetter('${l.id}')">
+      ${pic ? `<img src="${pic}" alt="">` : `<div class="me">✉</div>`}
+      <div class="lt"><div><b>${esc(l.from === 'owner' ? 'You' : l.from_name)}</b> → ${to} <span class="kind">${esc(l.kind)}${l.place ? ' · ' + esc(l.place.replace('_', ' ')) : ''}</span>
+        <span class="when">${when(l.t)}</span>${unread ? ' <span class="dot">new</span>' : ''}</div>
+        ${open ? `<div class="paper">${esc(l.body)}</div>${l.reaction ? `<div class="react">${name}: “${esc(l.reaction)}”</div>` : (l.to === 'pip' && !l.read_by_pip ? `<div class="react">${name} hasn't opened this yet.</div>` : '')}`
+               : `<div class="peek">${esc(l.body.slice(0, 90))}${l.body.length > 90 ? '…' : ''}</div>`}</div></div>`;
+  }).join('') || `<p style="color:var(--dim)">No post yet. Letters arrive now and then; the flag on the mailbox in the garden goes up when there's something for ${name}.</p>`;
+  const friends = MAIL.cast.map(c => editFriend === c.id ? `
+    <div class="friend"><div class="ff"><input id="ef-name" value="${esc(c.name)}" maxlength="30"><input id="ef-who" value="${esc(c.who)}" maxlength="120" placeholder="who they are">
+      <textarea id="ef-det" maxlength="400" placeholder="a few harmless details">${esc(c.details || '')}</textarea>
+      <div class="btns"><button class="yes" onclick="saveFriend('${c.id}')">save</button><button class="no" onclick="editFriend=null;renderMail()">cancel</button></div></div></div>` : `
+    <div class="friend">${c.portrait ? `<img src="static/art/${c.portrait}" alt="">` : `<div class="me">☺</div>`}
+      <div><b>${esc(c.name)}</b>${c.added_by_you ? ' <span class="kind">added by you</span>' : ''}<br><small>${esc(c.who)}</small>
+      ${c.added_by_you ? `<div class="btns"><button class="no" onclick="editFriend='${c.id}';renderMail()">edit</button><button class="no" onclick="removeFriend('${c.id}')">remove</button></div>` : ''}</div></div>`).join('');
+  box.innerHTML = `
+    <p class="fic">Letters here are part of ${name}'s story: written by ${name}'s friends (made-up characters) or by ${name} himself, not by real people. Everything stays on this ${where}.</p>
+    <div class="write"><textarea id="mail-body" placeholder="Write a letter to ${name}…" maxlength="2000"></textarea>
+      <div class="btns"><button class="yes" onclick="sendLetter()">send to ${name}</button><span id="mail-sent" style="color:var(--dim)"></span></div></div>
+    <h3>Post</h3>${letters}
+    <h3>${name}'s friends</h3>${friends}
+    <details class="addf"><summary>Add a friend to ${name}'s world</summary>
+      <p><small>You can add someone from your own life as a character, like a friend you talk about. Only add people who'd be happy to appear.
+        ${name} uses only what you write here (never your chats), it stays on this ${where}, and their letters are clearly marked as fiction. You can change or remove them any time.</small></p>
+      <input id="nf-name" placeholder="name (a nickname is fine)" maxlength="30"><input id="nf-who" placeholder="who they are, e.g. my best friend who loves fishing" maxlength="120">
+      <textarea id="nf-det" placeholder="a few harmless details for their letters (optional)" maxlength="400"></textarea>
+      <div class="btns"><button class="yes" onclick="addFriend()">add friend</button></div></details>`;
+}
+async function toggleLetter(id){
+  openLetter = openLetter === id ? null : id;
+  const l = MAIL && MAIL.letters.find(l => l.id === id);
+  if (l && !l.read_by_owner){ l.read_by_owner = true; await post(`api/mail/${id}/read`, {}); }
+  renderMail();
+}
+async function sendLetter(){
+  const t = document.getElementById('mail-body').value.trim(); if (!t) return;
+  await post('api/mail/write', {body: t});
+  document.getElementById('mail-body').value = '';
+  renderMail().then(() => { const m = document.getElementById('mail-sent'); if (m) m.textContent = `Posted! ${S.name} will check his mailbox soon.`; });
+}
+async function addFriend(){
+  const name = document.getElementById('nf-name').value.trim(); if (!name) return;
+  await post('api/friends', {name, who: document.getElementById('nf-who').value, details: document.getElementById('nf-det').value});
+  renderMail();
+}
+async function saveFriend(id){
+  await post(`api/friends/${id}`, {name: document.getElementById('ef-name').value, who: document.getElementById('ef-who').value,
+                                   details: document.getElementById('ef-det').value});
+  editFriend = null; renderMail();
+}
+async function removeFriend(id){
+  if (!confirmRemoveFriend(id)) return;
+  await fetch(`api/friends/${id}`, {method: 'DELETE'}); renderMail();
+}
+function confirmRemoveFriend(id){                // two clicks instead of a browser dialog
+  const k = 'rm-' + id; if (window[k]) { window[k] = false; return true; }
+  window[k] = true; setTimeout(() => window[k] = false, 4000);
+  const b = [...document.querySelectorAll('.friend .btns button')].find(x => x.getAttribute('onclick') === `removeFriend('${id}')`);
+  if (b) b.textContent = 'click again to remove';
+  return false;
+}
+
+// ---------- the timeline: a photo for Pip's post, taken from the game window ----------
+const SNAPPED = new Set();
+function maybeSnap(){
+  const w = S.timeline && S.timeline.want_photo;
+  if (!w || SNAPPED.has(w.id) || walker.room !== view || walker.moving || document.visibilityState !== 'visible') return;
+  SNAPPED.add(w.id);
+  const W = 720, H = 450, x = Math.max(0, Math.min(cv.width - W, walker.x - W / 2)), y = Math.max(0, Math.min(cv.height - H, walker.y - H * .62));
+  const off = document.createElement('canvas'); off.width = W; off.height = H;
+  const o = off.getContext('2d'); o.imageSmoothingEnabled = false; o.drawImage(cv, x, y, W, H, 0, 0, W, H);
+  post(`api/timeline/photo/${w.id}`, {data: off.toDataURL('image/jpeg', .86)}).catch(() => {});
+}
+function openTimeline(){
+  if (desk() && desk().open_timeline) desk().open_timeline().then(ok => { if (!ok) window.open('timeline', '_blank'); });
+  else window.open('timeline', '_blank');
 }
 
 poll(); requestAnimationFrame(frame);

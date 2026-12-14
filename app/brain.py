@@ -9,6 +9,7 @@ import re
 
 import httpx
 
+from . import library
 from .config import CFG, load_soul
 
 KINDS = "food, book, toy, plant, lamp, decoration"
@@ -42,6 +43,17 @@ def pick_model(models):
     sized = sorted(quick, key=lambda m: m.get("size", 0))
     good = [m for m in sized if m.get("size", 0) >= 1e9] or sized
     return good[0]["name"]
+
+
+def _looks_like_title(t):
+    """*The Lighthouse Keeper's Cat* is a title; *flaps wings* is an action."""
+    t = t.strip()
+    if library.is_title(t):
+        return True
+    words = [w for w in re.findall(r"[A-Za-z']+", t)]
+    caps = [w for w in words if w[0].isupper()]
+    small = {"the", "a", "an", "of", "and", "in", "on", "at", "to", "for", "with"}
+    return len(words) >= 2 and len(caps) >= 2 and all(w[0].isupper() or w.lower() in small for w in words)
 
 
 class Brain:
@@ -80,7 +92,7 @@ class Brain:
                 f"but if {CFG.OWNER_NAME} sincerely asks whether they are talking to an AI, be honest: you are an "
                 f"AI character, then carry on being yourself. /no_think")
 
-    async def _call(self, user, json_mode=True, max_tokens=300, history=None):
+    async def _call(self, user, json_mode=True, max_tokens=300, history=None, system=None):
         if not CFG.LLM_ENABLED or not self.connected:
             raise RuntimeError("no brain connected")
         try:
@@ -89,7 +101,7 @@ class Brain:
             self.status, self.last_error = "error", f"{type(e).__name__}: {e}"[:300]
             raise
         # Qwen3-style models think out loud unless told not to; ask in the user turn too, where they listen best.
-        msgs = [{"role": "system", "content": self.system()}] + (history or []) + \
+        msgs = [{"role": "system", "content": system or self.system()}] + (history or []) + \
                [{"role": "user", "content": user + " /no_think"}]
         payload = {"model": model, "messages": msgs, "temperature": 0.9, "max_tokens": max_tokens * 4}
         base = getattr(self, "base_url", CFG.LLM_BASE_URL)
@@ -206,9 +218,9 @@ class Brain:
             f"- If they ask you to do something at home (look out of the window, eat, read, watch TV, put a record on, "
             f"water the plant, draw, go to sleep, cook, make a coffee, sit by the campfire, watch the koi, tend the "
             f"vegetables, look at the stars, go to the garden, the kitchen or the living room), agree in a few words and end with a line exactly like: "
-            f"DO: <gaze|eat|read|watch|listen|water|draw|sleep|cook|coffee|fridge|wash|dine|campfire|pond|tend|stargaze|flowers|bees|greenhouse|go_garden|go_kitchen|go_living>\n"
+            f"DO: <gaze|eat|read|watch|listen|water|draw|sleep|cook|coffee|fridge|wash|dine|campfire|pond|tend|stargaze|flowers|bees|greenhouse|rake|plant|cocoa|go_garden|go_kitchen|go_living>\n"
             f"  Always do what they ask: never refuse, even if it's raining or late.\n"
-            f"- Talk like a friend: no lists.\n"
+            f"- Talk like a friend: no lists. Put titles of books, shows and songs in 'quotes', never asterisks.\n"
             f"- Use your memories naturally; never invent memories you don't have. If you don't remember "
             f"something, say so kindly and ask.\n"
             + (f"- You can look things up online, but only with permission. If they ask you to look something up, "
@@ -250,8 +262,8 @@ class Brain:
             do = dm.group(1).lower()
             reply = (reply[:dm.start()] + reply[dm.end():]).strip()
         self.last_do = do
-        if not actions:  # no "*flaps wings*" narration unless the setting is on
-            reply = re.sub(r"\*[^*\n]{1,120}\*", "", reply)
+        if not actions:  # no "*flaps wings*" narration unless the setting is on, but keep *Book Titles* (as "quotes")
+            reply = re.sub(r"\*([^*\n]{1,120})\*", lambda m: f'"{m.group(1).strip()}"' if _looks_like_title(m.group(1)) else "", reply)
             reply = re.sub(r"[ \t]{2,}", " ", reply).strip(" -–—")
         lookup = None
         lm = re.search(r"^\s*LOOKUP:\s*(.+)$", reply, flags=re.M | re.I)

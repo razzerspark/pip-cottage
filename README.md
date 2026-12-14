@@ -29,6 +29,9 @@ He cooks, gardens, watches TV, sits by the campfire, and remembers you.</p>
 - **Ask him to do things, or just click on them.** "Go to the garden", "put a record on", or click the stove and he'll cook.
 - **Every room sounds alive.** Birdsong, a crackling fire, bubbling pots, rain on the window, and his own little records.
 - **He asks for things.** A new book, a snack, a plant. Say yes and it appears in his home; he remembers what you said.
+- **Seasons.** Blossom in spring, ripe vegetables in summer, leaf piles in autumn, snow and cocoa in winter, following the real calendar. His veg grows over the weeks and he harvests it.
+- **A mailbox.** Letters and postcards from his friends arrive a couple of times a week. Read them, and write to Pip yourself: he writes back.
+- **His own timeline.** Now and then Pip posts about his day, sometimes with a photo, on a little social page of his own (`Pips Timeline.html`, next to the app).
 - **Real weather outside his window**, if you'd like it (optional, approximate, never saved).
 - **He asks before going online.** Pip can look things up, but only after you say yes, every time.
 
@@ -41,15 +44,7 @@ He cooks, gardens, watches TV, sits by the campfire, and remembers you.</p>
 | <img src="docs/img/cousin_traveller.png" width="72" alt=""> | **Cousin Wren** is always off somewhere, and sends postcards from places Pip has never heard of. |
 | <img src="docs/img/penpal_frog.png" width="72" alt=""> | **Fenwick**, Pip's pen pal from far away. Writes long, cheerful letters about absolutely nothing. |
 
-> The neighbours arrive with the mailbox update (see below).
-
-## 🌱 Coming soon
-
-These are planned, not in the app yet:
-
-- **Seasons:** blossom in spring, leaf piles in autumn, snow and cocoa in winter, following the real calendar.
-- **The mailbox:** letters and postcards from the neighbours, and you can write to Pip too.
-- **Pip's timeline:** his own little social feed about his day, with photos.
+> They write to Pip through his mailbox. Their letters are fiction, part of Pip's story. You can also add a friend of your own to Pip's world (Mail → Add a friend): they're built only from what you type there, and you can change or remove them any time.
 
 ## ⬇ Get Pip in 3 steps
 

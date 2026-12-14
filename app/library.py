@@ -28,3 +28,12 @@ def pick(kind, avoid=(), n=1):
             if len(out) == n:
                 break
     return out if n > 1 else (out[0] if out else random.choice(pool))
+
+
+@lru_cache(maxsize=None)
+def _all_lower():
+    return frozenset(t.lower() for k in ("books", "songs", "tv") for t in titles(k))
+
+
+def is_title(text):
+    return text.strip().strip('"').lower() in _all_lower()
