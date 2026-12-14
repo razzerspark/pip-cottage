@@ -21,6 +21,10 @@ jobs:
           python-version: "3.12"
       - name: Install
         run: pip install -r requirements.txt pywebview pyinstaller pystray pillow
+      - name: Run tests (the build stops here if anything is broken)
+        run: |
+          pip install pytest
+          python -m pytest -q tests
       - name: Stamp version
         shell: bash
         run: echo "${GITHUB_REF_NAME} ($(git rev-parse --short HEAD))" > app/_version.txt

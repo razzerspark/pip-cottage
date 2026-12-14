@@ -48,7 +48,7 @@ class Mailbox:
     def __init__(self, path, store):
         self.path, self.store = path, store
         self.d = store.read_json(path, None) or {"cast": [dict(c) for c in DEFAULT_CAST], "letters": [],
-                                                 "next_delivery": time.time() + random.uniform(4, 10) * 60,
+                                                 "next_delivery": time.time() + random.uniform(3, 30) * 3600,
                                                  "season_greeted": ""}
 
     def save(self):
@@ -112,8 +112,10 @@ class Mailbox:
         return now >= self.d.get("next_delivery", 0)
 
     def schedule_next(self, now):
-        # about two a week, at a natural time of day: a special event, not a stream
-        self.d["next_delivery"] = now + random.uniform(1.8, 4.5) * 86400
+        """Truly random, like real post: usually a few days, sometimes the next day, sometimes over a week.
+        Never more than one a day."""
+        days = min(10.0, 1.0 + random.expovariate(1 / 2.5))
+        self.d["next_delivery"] = now + days * 86400 + random.uniform(-3, 3) * 3600
         self.save()
 
     def pick_sender(self):

@@ -130,8 +130,74 @@
   #splash .bar { height:10px; border-radius:6px; background:rgba(0,0,0,.45); border:2px solid #f3e3c0; overflow:hidden; }
   #splash .bar span { display:block; height:100%; width:0; background:#f2c14e; transition:width .4s; }
   #splash .bar.wait span { width:30% !important; animation:slide 1.2s ease-in-out infinite alternate; }
+  #title-screen { z-index:40; background:#0e0b14 url(static/art/splash_screen.webp) center/cover no-repeat; }
+  #title-screen::before { content:''; position:absolute; inset:0; background:linear-gradient(rgba(10,8,20,.55), rgba(10,8,20,.75)); }
+  .title-box { position:relative; width:min(560px, 94vw); text-align:center; color:var(--text); }
+  .title-box .tt { font:bold clamp(34px,6vw,64px)/1 ui-monospace, Consolas, monospace; color:#fff4d6; text-shadow:0 4px 0 #6b3a1e; }
+  .title-box .tt.small { font-size:34px; } .title-box .tc { color:#f3e3c0; margin:8px 0 26px; }
+  .title-box p { color:#e8dcc8; text-align:left; } .title-box .safe { border-left:3px solid var(--good); padding-left:10px; }
+  .tmenu { display:flex; flex-direction:column; gap:10px; width:min(380px, 90vw); margin:0 auto; }
+  .tmenu button, .trow button, .save button { background:rgba(29,23,38,.92); color:var(--text); border:1px solid var(--line); border-radius:12px; padding:12px 16px; font:inherit; font-size:16px; cursor:pointer; text-align:left; }
+  .tmenu button small { display:block; color:var(--dim); font-size:12px; margin-top:2px; }
+  .tmenu button.primary, .trow button.primary, .save button.primary { background:var(--acc); color:#221; border-color:transparent; font-weight:bold; }
+  .tmenu button.primary small { color:#5a4520; } .tmenu button:disabled { opacity:.5; cursor:default; }
+  .trow { display:flex; gap:10px; justify-content:center; margin-top:14px; }
+  .title-box input { width:100%; margin:6px 0; }
+  .saves { display:flex; flex-direction:column; gap:8px; max-height:52vh; overflow-y:auto; text-align:left; }
+  .save { display:flex; gap:12px; align-items:center; background:rgba(29,23,38,.92); border:1px solid var(--line); border-radius:12px; padding:8px; }
+  .save img, .save .noimg { width:120px; height:80px; border-radius:8px; object-fit:cover; image-rendering:pixelated; background:#2b2238; display:grid; place-items:center; font-size:30px; flex:none; }
+  .save .si { flex:1; min-width:0; } .save small { display:block; color:var(--dim); font-size:11px; }
   @keyframes slide { from { margin-left:0 } to { margin-left:70% } }
   #splash .msg { color:#f3e3c0; font-size:13px; margin-top:8px; text-shadow:0 2px 6px rgba(0,0,0,.8); min-height:1.2em; }
+
+  /* ---- the layout: big game, slim top bar, overlays on the game, a side panel that folds away ---- */
+  html, body { height:100%; } body { overflow:hidden; }
+  .app { height:100vh; display:flex; flex-direction:column; }
+  .top { height:46px; flex:none; display:flex; align-items:center; gap:10px; padding:0 14px; border-bottom:1px solid var(--line); background:#16111e; }
+  .top .name { font-weight:bold; font-size:16px; }
+  .top .info { margin-left:auto; color:var(--dim); display:flex; gap:12px; align-items:center; font-size:13px; }
+  .chip { border:1px solid var(--line); border-radius:12px; padding:2px 10px; background:none; color:var(--dim); font:inherit; font-size:12px; }
+  .chip.warn { border-color:var(--bad); color:var(--bad); cursor:pointer; }
+  .ib { width:32px; height:32px; flex:none; border-radius:8px; border:1px solid var(--line); display:grid; place-items:center; background:none; color:var(--text); font-size:15px; cursor:pointer; padding:0; }
+  .ib:hover { background:#2a2238; }
+  .main { flex:1; display:flex; min-height:0; }
+  .stage { flex:1; min-width:0; display:flex; align-items:center; justify-content:center; padding:12px; }
+  .game { position:relative; display:inline-block; line-height:0; max-width:100%; }
+  .game canvas { width:auto; height:auto; max-width:100%; max-height:calc(100vh - 46px - 26px); border-radius:12px; border:2px solid var(--line); }
+  .rooms { position:absolute; top:10px; left:10px; right:10px; display:flex; gap:6px; flex-wrap:wrap; line-height:1.3; margin:0; pointer-events:none; }
+  .rooms > * { pointer-events:auto; }
+  .roomtab { background:rgba(20,15,28,.78); border:1px solid rgba(255,255,255,.15); color:var(--text); border-radius:10px; padding:5px 10px; font-size:12px; backdrop-filter:blur(4px); }
+  .roomtab.on { background:rgba(242,193,78,.92); color:#221; border-color:transparent; }
+  #where { color:#fff; font-size:12px; background:rgba(20,15,28,.7); border-radius:10px; padding:5px 10px; }
+  #where:empty { display:none; }
+  .callhere { border-radius:10px; padding:5px 10px; }
+  .status { position:absolute; left:10px; bottom:10px; line-height:1.35; background:rgba(20,15,28,.82); border:1px solid rgba(255,255,255,.12); border-radius:12px;
+            padding:8px 12px; backdrop-filter:blur(4px); min-width:280px; max-width:60%; margin:0; display:block; }
+  .status .doing { color:var(--text); margin-bottom:6px; font-size:13px; } .status .doing b { color:var(--acc); }
+  .needs { display:flex; gap:10px; } .need { flex:1; } .need small { color:var(--dim); font-size:10px; }
+  .nb { height:5px; border-radius:3px; background:#0007; overflow:hidden; } .nb span { display:block; height:100%; transition:width .8s; }
+  .status .food { color:var(--dim); font-size:11px; margin-top:5px; }
+  .side { width:390px; flex:none; border-left:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; min-height:0; }
+  .side .tabs { display:flex; gap:0; margin:0; border-bottom:1px solid var(--line); flex-wrap:nowrap; }
+  .side .tabs button { flex:1; background:none; border:0; border-bottom:2px solid transparent; border-radius:0; color:var(--dim); padding:11px 4px; }
+  .side .tabs button.on { color:var(--text); border-color:var(--acc); background:none; }
+  .side .tabs .collapse { flex:none; width:40px; }
+  .sub { display:none; gap:4px; padding:8px 10px 0; flex-wrap:wrap; } .sub.on { display:flex; }
+  .sub button { background:none; border:1px solid var(--line); color:var(--dim); padding:3px 9px; border-radius:10px; cursor:pointer; font:inherit; font-size:12px; }
+  .sub button.on { background:var(--line); color:var(--text); }
+  .side .pane { flex:1; min-height:0; height:auto; padding:10px 12px; overflow-y:auto; }
+  .side .pane.on { display:flex; flex-direction:column; } .side .pane.on:not(#p-chat) { display:block; }
+  #chatlog { flex:1; height:auto; min-height:0; gap:8px; }
+  .msg { padding:8px 11px; border-radius:12px; max-width:86%; }
+  .msg.creature { display:flex; gap:8px; align-items:flex-start; }
+  .msg.creature .av { width:26px; height:26px; border-radius:50%; background:#7aa7e0; image-rendering:pixelated; flex:none; }
+  .msg .txt { white-space:pre-wrap; }
+  #chatform { margin-top:8px; }
+  .strip { display:none; }
+  body.collapsed .side { width:46px; } body.collapsed .side > :not(.strip) { display:none !important; }
+  body.collapsed .strip { display:flex; flex-direction:column; align-items:center; gap:10px; padding-top:10px; }
+  @media (max-width:860px){ body { overflow:auto; } .app { height:auto; } .main { flex-direction:column; } .side { width:auto; height:70vh; border-left:0; border-top:1px solid var(--line); }
+    .game canvas { max-height:none; } .status { position:static; max-width:none; border-radius:0 0 12px 12px; } }
 </style>
 </head>
 <body>
@@ -139,57 +205,66 @@
   <div class="title">Pip's Cottage</div>
   <div class="credit">by razzerspark · built with Claude</div>
   <div class="bottom"><canvas class="bob" width="64" height="64"></canvas><div class="bar"><span></span></div><div class="msg">Opening the cottage…</div></div></div>
-<div class="wrap">
-  <div>
-    <h1><span><button class="menubtn" id="openmenu" title="Menu (Esc)">☰</button><button class="menubtn" id="mute" title="Sound on: click or press M to mute">🔊</button><span id="title">the cottage</span></span><small id="clock"></small></h1>
-    <div class="rooms"><button class="roomtab follow on" data-room="follow">Follow Pip</button>
-      <button class="roomtab" data-room="living">Living room</button><button class="roomtab" data-room="kitchen">Kitchen</button>
-      <button class="roomtab" data-room="garden">Garden</button><span id="where"></span><button class="callhere" id="callhere">Call Pip here</button></div>
-    <canvas id="c" width="1448" height="1086" title=""></canvas>
-    <div class="card status">
-      <div class="doing">mood: <b id="mood">…</b> · <span id="label">…</span></div>
-      <div class="bar">energy<div><span id="b-energy" style="background:#7aa7e0"></span></div></div>
-      <div class="bar">fullness<div><span id="b-hunger" style="background:#e0a96d"></span></div></div>
-      <div class="bar">fun<div><span id="b-fun" style="background:#c58be0"></span></div></div>
-      <div class="bar">company<div><span id="b-social" style="background:#7bc47f"></span></div></div>
-      <div class="doing" id="foodline"></div>
-    </div>
-    <div class="brain" id="brain"></div>
-  </div>
-  <div class="card">
-    <div class="tabs">
-      <button data-t="chat" class="on">chat</button>
-      <button data-t="req">requests<span class="badge" id="reqn" style="display:none"></span></button>
-      <button data-t="mem">memories</button>
-      <button data-t="diary">diary</button>
-      <button data-t="log">life log</button>
-      <button data-t="mail">mail<span class="badge" id="mailn" style="display:none"></span></button>
-      <button data-t="gift">gift</button>
-    </div>
-    <div class="pane on" id="p-chat">
-      <div id="chatlog"></div>
-      <form id="chatform"><input id="chatin" placeholder="say something…" autocomplete="off"><button class="go">say</button></form>
-    </div>
-    <div class="pane" id="p-req"></div>
-    <div class="pane" id="p-mem"></div>
-    <div class="pane" id="p-diary"></div>
-    <div class="pane" id="p-mail"></div>
-    <div class="pane" id="p-log"></div>
-    <div class="pane about" id="p-about"></div>
-    <div class="pane" id="p-gift">
-      <p style="color:var(--dim)">Surprise them with something. It appears in the cottage straight away.</p>
-      <form id="giftform" style="flex-direction:column">
-        <select id="giftkind">
-          <option value="food">food (refills the bowl)</option><option value="book">book (give it a title)</option>
-          <option value="toy">toy</option><option value="plant">plant</option>
-          <option value="lamp">lamp</option><option value="decoration">decoration</option>
-        </select>
-        <input id="giftname" placeholder="what is it? e.g. a tiny red ball">
-        <button class="go">give</button>
-      </form>
-    </div>
-  </div>
+<div class="app">
+  <header class="top">
+    <button class="ib" id="openmenu" title="Menu (Esc)">☰</button><span class="name" id="title">Pip's Cottage</span>
+    <div class="info"><span id="clock"></span><span class="chip" id="seasonchip"></span><span class="chip" id="wxchip" style="display:none"></span>
+      <button class="chip warn" id="brainpill" style="display:none" title="Pip's brain needs a look">⚠ brain</button>
+      <button class="ib" id="mute" title="Sound on: click or press M to mute">🔊</button></div>
+  </header>
+  <main class="main">
+    <section class="stage"><div class="game">
+      <canvas id="c" width="1448" height="1086" title=""></canvas>
+      <div class="rooms"><button class="roomtab" data-room="living">🛋 Living room</button><button class="roomtab" data-room="kitchen">🍳 Kitchen</button>
+        <button class="roomtab" data-room="garden">🌳 Garden</button><button class="roomtab follow on" data-room="follow">👁 Follow Pip</button>
+        <span id="where"></span><button class="callhere" id="callhere">Call Pip here</button></div>
+      <div class="status">
+        <div class="doing"><span id="pipname">Pip</span> is <b id="mood">…</b> · <span id="label">…</span></div>
+        <div class="needs">
+          <div class="need"><small>energy</small><div class="nb"><span id="b-energy" style="background:#7aa7e0"></span></div></div>
+          <div class="need"><small>fullness</small><div class="nb"><span id="b-hunger" style="background:#e0a96d"></span></div></div>
+          <div class="need"><small>fun</small><div class="nb"><span id="b-fun" style="background:#c58be0"></span></div></div>
+          <div class="need"><small>company</small><div class="nb"><span id="b-social" style="background:#7bc47f"></span></div></div>
+        </div>
+        <div class="food" id="foodline"></div>
+      </div>
+    </div></section>
+    <aside class="side">
+      <div class="strip"><button class="ib" data-open="chat" title="Chat">💬</button><button class="ib" data-open="mail" title="Mail">✉</button><button class="ib" data-open="log" title="Pip's life">📖</button></div>
+      <div class="tabs">
+        <button data-t="chat" class="on">Chat</button>
+        <button data-t="mail">Mail<span class="badge" id="mailn" style="display:none"></span></button>
+        <button data-t="life">Pip's life<span class="badge" id="reqn" style="display:none"></span></button>
+        <button class="collapse" id="collapse" title="Hide this panel for a bigger view">⟩</button>
+      </div>
+      <div class="sub" id="lifebar"><button data-t="log">life log</button><button data-t="req">requests<span class="badge" id="reqn2" style="display:none"></span></button><button data-t="diary">diary</button><button data-t="mem">memories</button></div>
+      <div class="pane on" id="p-chat">
+        <div id="chatlog"></div>
+        <form id="chatform"><button type="button" class="ib" id="giftbtn" title="Give Pip a gift">🎁</button><input id="chatin" placeholder="say something…" autocomplete="off"><button class="go">say</button></form>
+      </div>
+      <div class="pane" id="p-req"></div>
+      <div class="pane" id="p-mem"></div>
+      <div class="pane" id="p-diary"></div>
+      <div class="pane" id="p-mail"></div>
+      <div class="pane" id="p-log"></div>
+      <div class="pane about" id="p-about"></div>
+      <div class="pane" id="p-gift">
+        <p style="color:var(--dim)">Surprise Pip with something. It appears in his home straight away.</p>
+        <form id="giftform" style="flex-direction:column">
+          <select id="giftkind">
+            <option value="food">food (refills the bowl)</option><option value="book">book (give it a title)</option>
+            <option value="toy">toy</option><option value="plant">plant</option>
+            <option value="lamp">lamp</option><option value="decoration">decoration</option>
+          </select>
+          <input id="giftname" placeholder="what is it? e.g. a tiny red ball">
+          <button class="go">give</button>
+        </form>
+      </div>
+      <div class="brain" id="brain" hidden></div>
+    </aside>
+  </main>
 </div>
+<div class="overlay" id="title-screen"><div class="title-box" id="title-box"></div></div>
 <div class="overlay" id="menu"><div class="menu" id="menubox"></div></div>
 <div class="overlay" id="setup"><div class="modal" id="setupbox"></div></div>
 <script>
@@ -200,12 +275,14 @@ const img = src => { const i = new Image(); i.src = src; return i; };
 const SPR = {};
 for (const n of ['idle','curious','delighted','thinking','reading','listening_to_music','watching_tv','sleeping',
                  'walking_right_01','walking_right_02','walking_right_03','walking_right_04',
-                 'pip_eating','pip_watering','pip_drawing','pip_reading_letter','pip_raking','pip_holding_mug']) SPR[n] = img(`static/sprites/${n}.png`);
+                 'pip_eating','pip_watering','pip_drawing','pip_reading_letter','pip_raking','pip_holding_mug',
+                 ...[1,2,3,4].flatMap(i => [`walking_down_0${i}`, `walking_up_0${i}`])]) SPR[n] = img(`static/sprites/${n}.png`);
 const SPRITE_META = {"curious":{"bottom":53,"feet_x":30.7},"delighted":{"bottom":52,"feet_x":31.2},"idle":{"bottom":52,"feet_x":31.2},
   "listening_to_music":{"bottom":49,"feet_x":33.5},"reading":{"bottom":52,"feet_x":31.1},"sleeping":{"bottom":46,"feet_x":31.1},
   "thinking":{"bottom":52,"feet_x":30.9},"walking_right_01":{"bottom":51,"feet_x":30.9},"walking_right_02":{"bottom":52,"feet_x":29.7},
   "walking_right_03":{"bottom":52,"feet_x":29.3},"walking_right_04":{"bottom":51,"feet_x":32.6},"watching_tv":{"bottom":55,"feet_x":33.1}};
-for (const n of ['pip_eating','pip_watering','pip_drawing','pip_reading_letter','pip_raking','pip_holding_mug']) SPRITE_META[n] = {bottom: 52, feet_x: 31.2};
+for (const n of ['pip_eating','pip_watering','pip_drawing','pip_reading_letter','pip_raking','pip_holding_mug',
+                 ...[1,2,3,4].flatMap(i => [`walking_down_0${i}`, `walking_up_0${i}`])]) SPRITE_META[n] = {bottom: 52, feet_x: 31.2};
 
 // Every room studied from its art: where the floor is, the footprint of every piece of furniture he must walk
 // around, where each activity happens (his FEET position), and how the rooms connect.
@@ -292,8 +369,36 @@ const tileX = tx => tx * TW + TW / 2;
 const footY = ty => FLOOR_Y + (ty - 2) * RH + RH * 0.78;
 const GP = 6;
 function px(tx, ty, x, y, w, h, col){ g.fillStyle = col; g.fillRect(tileX(tx) - 8*GP + x*GP, footY(ty) - 16*GP + y*GP, w*GP, h*GP); }
-function drawGift(o){
-  const x = o.x, y = o.y;
+// Gifts go in proper places in the living room: toys and lamps on clear floor, plants by the wall, pictures on the
+// wall. Each one also becomes something Pip walks around.
+const GIFT_SLOTS = {
+  toy:        [{x: 600, y: 880}, {x: 880, y: 905}, {x: 470, y: 975}, {x: 1060, y: 960}],
+  plant:      [{x: 1000, y: 545}, {x: 175, y: 560}, {x: 1235, y: 560}, {x: 400, y: 540}],
+  lamp:       [{x: 160, y: 700}, {x: 1000, y: 985}, {x: 560, y: 545}],
+  decoration: [{x: 880, y: 170, wall: true}, {x: 1210, y: 215, wall: true}, {x: 380, y: 150, wall: true}, {x: 230, y: 215, wall: true}],
+};
+const BASE_ZONES = R.living.zones.slice();
+let giftKey = '';
+function giftPlaces(){
+  const gifts = S.objects.filter(o => !BUILT_IN.has(o.kind) && !(o.kind === 'plant' && o.name === 'Little fern'));
+  const used = {}, out = [];
+  for (const o of gifts){
+    const k = GIFT_SLOTS[o.kind] ? o.kind : 'decoration', i = used[k] = (used[k] || 0) + 1, slot = GIFT_SLOTS[k][i - 1];
+    if (slot) out.push({o, ...slot});                   // more gifts than places: the newest ones wait in the cupboard
+  }
+  const key = out.map(p => p.o.id).join();
+  if (key !== giftKey){                                  // floor gifts become things to walk around
+    giftKey = key;
+    R.living.zones = BASE_ZONES.concat(out.filter(p => !p.wall).map(p => ({x1: p.x - 42, x2: p.x + 42, y1: p.y - 55, y2: p.y + 12})));
+    walker.goal = null;
+  }
+  return out;
+}
+function drawGiftAt(o, fx, fy){
+  g.save(); g.translate(fx, fy); g.scale(1.5, 1.5); g.translate(-tileX(0), -footY(0)); drawGift(o, 0, 0); g.restore();   // feet on (fx, fy), a bit bigger
+}
+function drawGift(o, gx, gy){
+  const x = gx ?? o.x, y = gy ?? o.y;
   switch(o.kind){
     case 'toy': px(x,y,5,9,6,6,hue(o.name)); px(x,y,6,10,2,2,'rgba(255,255,255,.6)'); break;
     case 'lamp': {
@@ -432,6 +537,7 @@ function stepWalker(c, t){
       if (Math.floor((walker.dist + s) / 52) !== Math.floor(walker.dist / 52)) sndStep();
       walker.dist += s;
       if (Math.abs(dx) > 2) walker.face = dx > 0 ? 1 : -1;
+      walker.vx = dx / d; walker.vy = dy / d;          // which way he's heading: towards you, away, or sideways
     }
   }
   // fading in through the garden door / out of it
@@ -442,7 +548,11 @@ function stepWalker(c, t){
 
 function spriteName(c, t){
   const asleep = c.action === 'sleep' && c.phase === 'do' && walker.room === c.room && !walker.path.length;
-  if (walker.moving) return 'walking_right_0' + (1 + Math.floor(walker.dist / 26) % 4);
+  if (walker.moving){
+    const step = 1 + Math.floor(walker.dist / 26) % 4, vx = walker.vx || 0, vy = walker.vy || 0;
+    if (Math.abs(vy) > Math.abs(vx) * 1.2) return (vy > 0 ? 'walking_down_0' : 'walking_up_0') + step;
+    return 'walking_right_0' + step;
+  }
   const arrived = !walker.path.length && walker.room === c.room, doing = c.phase === 'do' && arrived;
   const recent = Date.now()/1000 - (c.thought_at || 0);
   if (asleep) return 'sleeping';
@@ -475,7 +585,7 @@ function drawSpriteFor(c, t){
   g.save(); g.globalAlpha = walker.fade;
   g.fillStyle = 'rgba(45,22,10,.28)'; g.beginPath(); g.ellipse(fx, fy - 2, (asleep ? 21 : 14.5) * SC, (asleep ? 3.6 : 3.2) * SC, 0, 0, 7); g.fill();
   g.translate(fx, fy - m.bottom * SC + bob);
-  if (walker.moving && walker.face < 0) g.scale(-1, 1);
+  if (walker.moving && walker.face < 0 && name.startsWith('walking_right')) g.scale(-1, 1);
   g.drawImage(s, -m.feet_x * SC, 0, 64 * SC, 64 * SC);
   g.restore();
   const top = fy - (m.bottom - 8) * SC;
@@ -741,11 +851,10 @@ function frame(t){
         drawWindow(t);
         if (S.food <= 0){ const [bx, by] = ART.bowlFood; g.fillStyle = '#5068a8'; g.beginPath(); g.ellipse(bx, by, 30, 9, 0, 0, 7); g.fill(); }
         drawTV(t); drawFurniture(t);
-        const gifts = S.objects.filter(o => !BUILT_IN.has(o.kind) && !(o.kind === 'plant' && o.name === 'Little fern'));
-        const wy = walker.room === 'living' ? walker.y : 0;
-        gifts.filter(o => footY(o.y) <= wy).forEach(drawGift);
+        const places = giftPlaces(), wy = walker.room === 'living' ? walker.y : 0;
+        places.filter(p => p.wall || p.y <= wy).forEach(p => drawGiftAt(p.o, p.x, p.y));
         pip = drawSpriteFor(c, t);
-        gifts.filter(o => footY(o.y) > wy).forEach(drawGift);
+        places.filter(p => !p.wall && p.y > wy).forEach(p => drawGiftAt(p.o, p.x, p.y));
         if (doingHere(c, 'listen')){
           const [rx, ry] = ART.record, ph = (t/900) % 1; g.fillStyle = '#f2c14e'; g.font = 'bold 38px monospace';
           g.globalAlpha = 1 - ph; g.fillText('♪', rx - 20 + Math.sin(ph*6)*12, ry - ph*70);
@@ -776,11 +885,15 @@ const esc = s => String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&
 const when = ts => new Date(ts*1000).toLocaleString([], {weekday:'short', hour:'2-digit', minute:'2-digit'});
 
 function render(){
-  document.getElementById('title').textContent = `${S.name}'s cottage`;
+  document.getElementById('title').textContent = `${S.name}'s Cottage`;
   document.title = `${S.name}'s cottage`;
   const w = S.weather;
-  document.getElementById('clock').textContent = S.time.text + (S.time.night ? ' · night' : '') +
-    (w ? ` · outside: ${w.temp}°C, ${w.desc}` : '');
+  document.getElementById('clock').textContent = S.time.text + (S.time.night ? ' · night' : '');
+  const SE = {spring: '🌸 spring', summer: '☀ summer', autumn: '🍂 autumn', winter: '❄ winter'};
+  document.getElementById('seasonchip').textContent = SE[S.season] || '';
+  const wx = document.getElementById('wxchip'); wx.style.display = w ? '' : 'none'; if (w) wx.textContent = `${w.temp}°C, ${w.desc}`;
+  document.getElementById('pipname').textContent = S.name;
+  document.getElementById('brainpill').style.display = S.brain.status === 'error' ? '' : 'none';
   document.getElementById('mood').textContent = S.creature.mood;
   document.getElementById('label').textContent = S.creature.label;
   for (const k of ['energy','hunger','fun','social']) document.getElementById('b-'+k).style.width = S.creature.needs[k]+'%';
@@ -794,7 +907,7 @@ function render(){
   const chatKey = S.chat.length + S.name + S.chat.map(m => m.lookup ? m.lookup.status : '').join('');
   if (chatKey !== lastChatLen){
     const log = document.getElementById('chatlog');
-    log.innerHTML = S.chat.map(m=>`<div class="msg ${m.who}">${esc(m.text)}${
+    log.innerHTML = S.chat.map(m=>`<div class="msg ${m.who}">${m.who === 'creature' ? '<img class="av" src="static/art/pip_avatar.png" alt="">' : ''}<div class="txt">${esc(m.text)}</div>${
         m.sources ? `<div class="srcs">${m.sources.map(x=>`<a href="${esc(x.url)}" target="_blank">${esc(x.title)}</a>`).join(' · ')}</div>` : ''}</div>${
         m.lookup && m.lookup.status === 'asking' ? `<div class="ask">${esc(S.name)} would like to search the web for <b>“${esc(m.lookup.query)}”</b>
           (Wikipedia and DuckDuckGo; only these words are sent).
@@ -810,6 +923,7 @@ function render(){
   maybeSnap();
   const pend = S.requests.filter(r=>r.status==='pending').length, rn = document.getElementById('reqn');
   rn.style.display = pend ? '' : 'none'; rn.textContent = pend;
+  const rn2 = document.getElementById('reqn2'); rn2.style.display = pend ? '' : 'none'; rn2.textContent = pend;
   if (tab==='req' && !document.activeElement?.classList.contains('note')){
     document.getElementById('p-req').innerHTML = S.requests.map(r=>`
       <div class="req"><div>“${esc(r.message||'')}”</div>
@@ -967,6 +1081,7 @@ function drawMenu(){
         <button class="primary" onclick="closeMenu()">Continue</button>
         <button onclick="openMenu('settings')">Settings</button>
         <button onclick="openMenu('updates')">Updates${upd && upd.check && upd.check.available ? ' <span class="badge">new</span>' : ''}</button>
+        <button id="menu-saves" onclick="closeMenu(); showTitle()">New game / Load game</button>
         <button onclick="openTimeline()">${esc(S ? S.name : 'Pip')}'s timeline</button>
         <button onclick="openMenu('help')">Help</button>
         <button onclick="openMenu('about')">About &amp; privacy</button>
@@ -1009,8 +1124,7 @@ function drawMenu(){
       <select id="s-win" ${desk()?'':'disabled'}>${['1180x760','1440x900','1600x1000','1920x1080'].map(v=>`<option ${v===SET.window?'selected':''}>${v}</option>`).join('')}</select></div>
     <div class="set"><div class="what">Season<small>Automatic follows the real calendar (flipped for the southern hemisphere when weather is on). Pick one to see it now.</small></div>
       <select id="s-season">${['auto','spring','summer','autumn','winter'].map(v=>`<option value="${v}" ${v===(SET.season||'auto')?'selected':''}>${v==='auto'?'Automatic':v[0].toUpperCase()+v.slice(1)}</option>`).join('')}</select></div>
-    <div class="set"><div class="what">3D graphics quality<small>For the 3D cottage coming in Pip 2.0. Lower is kinder to older PCs.</small></div>
-      <select id="s-q">${['low','medium','high'].map(v=>`<option ${v===SET.quality?'selected':''}>${v}</option>`).join('')}</select></div>`;
+`;
   if (setTab === 'sound') body = `
     <div class="set"><div class="what">Sound<small>Room sounds, doors, footsteps and ${esc(S.name)}'s little hoots. Also the 🔊 button or M.</small></div>${sw('s-snd', SET.sound)}</div>
     <div class="set"><div class="what">Volume<small id="s-volv">${SET.volume}%</small></div><input type="range" id="s-vol" min="0" max="100" value="${SET.volume}"></div>
@@ -1059,7 +1173,7 @@ function drawMenu(){
   if (vol){ vol.oninput = () => { sndInit(); SND.vol = +vol.value; document.getElementById('s-volv').textContent = vol.value + '%'; sndApply(); };
             vol.onchange = () => setPref({volume: +vol.value}); }
   const sel = (id, key) => { const el = document.getElementById(id); if (el) el.onchange = () => setPref({[key]: el.value}); };
-  sel('s-win', 'window'); sel('s-q', 'quality'); sel('s-season', 'season');
+  sel('s-win', 'window'); sel('s-season', 'season');
   const btn = (id, f) => { const el = document.getElementById(id); if (el) el.onclick = f; };
   btn('s-names', () => setPref({creature_name: document.getElementById('s-cn').value, owner_name: document.getElementById('s-on').value}));
   btn('s-soulsave', async () => { await post('api/settings/soul', {text: document.getElementById('s-soul').value}); openMenu('settings'); });
@@ -1134,15 +1248,31 @@ async function poll(){
 async function post(url, body){ const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}); return r.json(); }
 async function decide(id, approve){ const n = document.getElementById('n-'+id); await post('api/requests/'+id, {approve, note: n ? n.value : ''}); document.activeElement?.blur(); }
 
-function showTab(t){ const b = document.querySelector(`.tabs button[data-t="${t}"]`); if (b) b.click(); }
-document.querySelectorAll('.tabs button').forEach(b=> b.onclick = ()=>{
-  tab = b.dataset.t;
-  document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on', x===b));
-  document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on', p.id==='p-'+tab));
+// side panel: Chat, Mail and "Pip's life" (life log, requests, diary, memories), plus the gift form
+const LIFE = ['log', 'req', 'diary', 'mem'];
+let lastLife = 'log';
+function showTab(t){
+  if (t === 'life') t = lastLife;
+  if (LIFE.includes(t)) lastLife = t;
+  tab = t; setCollapsed(false);
+  document.querySelectorAll('.side .tabs button[data-t]').forEach(x => x.classList.toggle('on', x.dataset.t === t || (x.dataset.t === 'life' && LIFE.includes(t))));
+  document.getElementById('lifebar').classList.toggle('on', LIFE.includes(t));
+  document.querySelectorAll('#lifebar button').forEach(x => x.classList.toggle('on', x.dataset.t === t));
+  document.querySelectorAll('.side .pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + t));
   if (S) render();
-  if (tab === 'mem') renderMem();
-  if (tab === 'mail') renderMail();
-});
+  if (t === 'mem') renderMem();
+  if (t === 'mail') renderMail();
+}
+document.querySelectorAll('.side .tabs button[data-t], #lifebar button').forEach(b => b.onclick = () => showTab(b.dataset.t));
+document.querySelectorAll('.strip [data-open]').forEach(b => b.onclick = () => showTab(b.dataset.open));
+document.getElementById('giftbtn').onclick = () => showTab(tab === 'gift' ? 'chat' : 'gift');
+function setCollapsed(on){
+  document.body.classList.toggle('collapsed', on);
+  try { localStorage.setItem('pip-panel', on ? 'closed' : 'open'); } catch(e) {}
+}
+document.getElementById('collapse').onclick = () => setCollapsed(true);
+try { if (localStorage.getItem('pip-panel') === 'closed') document.body.classList.add('collapsed'); } catch(e) {}
+document.getElementById('brainpill').onclick = () => openMenu('help');
 document.getElementById('chatform').onsubmit = async e => {
   e.preventDefault(); const i = document.getElementById('chatin'), text = i.value.trim(); if (!text) return;
   i.value = ''; i.disabled = true;
@@ -1452,6 +1582,8 @@ function splashTick(t){
   // fade out once everything's ready (shown for at least a moment so it isn't a flash); never longer than 15 s
   if ((loaded >= 1 && S && brainReady && waited > 1.4) || (S && waited > 15)){
     SPLASH.done = true; SPLASH.el.classList.add('gone'); setTimeout(() => SPLASH.el.remove(), 800);
+    const firstRun = S.setup && ['needs_setup', 'downloading'].includes(S.setup.status);
+    if (!firstRun) showTitle().catch(() => {});
     return;
   }
   requestAnimationFrame(splashTick);
@@ -1590,6 +1722,50 @@ function openTimeline(){
   if (desk() && desk().open_timeline) desk().open_timeline().then(ok => { if (!ok) window.open('timeline', '_blank'); });
   else window.open('timeline', '_blank');
 }
+
+// ---------- the title menu after the splash: Continue, New game, Load game (no Pip is ever deleted) ----------
+function snapshotJPEG(){
+  try { const off = document.createElement('canvas'); off.width = 480; off.height = Math.round(480 * cv.height / cv.width);
+        const o = off.getContext('2d'); o.imageSmoothingEnabled = false; o.drawImage(cv, 0, 0, off.width, off.height);
+        return off.toDataURL('image/jpeg', .82); } catch(e){ return null; }
+}
+const dayStr = ts => ts ? new Date(ts * 1000).toLocaleDateString([], {day: 'numeric', month: 'short', year: 'numeric'}) : '';
+async function showTitle(view = 'main'){
+  const ov = document.getElementById('title-screen'); ov.classList.add('on');
+  const box = document.getElementById('title-box'), name = esc(S ? S.name : 'Pip');
+  if (view === 'main'){
+    const d = await getJSON('api/saves'), cur = d.current;
+    box.innerHTML = `<div class="tt">Pip's Cottage</div><div class="tc">by razzerspark · built with Claude</div>
+      <div class="tmenu">
+        <button class="primary" onclick="hideTitle()">Continue<small>${esc(cur.name)} · day ${cur.days} · ${cur.memories} memories</small></button>
+        <button onclick="showTitle('new')">New game<small>start a fresh Pip (this one is saved)</small></button>
+        <button onclick="showTitle('load')" ${d.saves.length ? '' : 'disabled'}>Load game<small>${d.saves.length ? `${d.saves.length} saved Pip${d.saves.length > 1 ? 's' : ''}` : 'no other Pips yet'}</small></button>
+      </div>`;
+  } else if (view === 'new'){
+    box.innerHTML = `<div class="tt small">A new Pip</div>
+      <p>A brand-new Pip wakes up in the cottage with no memories, no letters and no posts: a whole new story.</p>
+      <p class="safe">Your current ${name} isn't deleted. He's saved, and you can go back to him any time from <b>Load game</b>.</p>
+      <input id="newname" maxlength="24" placeholder="name your new Pip (optional)" value="">
+      <div class="trow"><button class="primary" id="newgo">Start a new story</button><button onclick="showTitle()">Back</button></div>`;
+    document.getElementById('newgo').onclick = async () => {
+      document.getElementById('newgo').disabled = true;
+      await post('api/saves/new', {snapshot: snapshotJPEG(), name: document.getElementById('newname').value});
+      lastChatLen = -1; walker.room = null; hideTitle();
+    };
+  } else {
+    const d = await getJSON('api/saves');
+    box.innerHTML = `<div class="tt small">Load game</div><p>Every Pip you've had, exactly as you left him. Your current ${name} is saved when you switch.</p>
+      <div class="saves">${d.saves.map(s => `<div class="save">
+        ${s.snapshot ? `<img src="api/saves/${s.id}/snapshot?t=${s.saved_at}" alt="">` : '<div class="noimg">🦉</div>'}
+        <div class="si"><b>${esc(s.name)}</b><small>started ${dayStr(s.started)} · day ${s.days} · ${s.memories} memories, ${s.letters} letters, ${s.posts} posts</small>
+          <small>last played ${dayStr(s.saved_at)} · ${esc(s.season || '')}</small></div>
+        <button class="primary" onclick="loadSave('${s.id}', this)">Play</button></div>`).join('')}</div>
+      <div class="trow"><button onclick="showTitle()">Back</button></div>`;
+  }
+}
+async function loadSave(id, b){ b.disabled = true; await post(`api/saves/load/${id}`, {snapshot: snapshotJPEG()}); lastChatLen = -1; walker.room = null; hideTitle(); }
+function hideTitle(){ document.getElementById('title-screen').classList.remove('on'); }
+document.getElementById('menu-saves')?.addEventListener('click', () => { closeMenu(); showTitle(); });
 
 poll(); requestAnimationFrame(frame);
 </script>

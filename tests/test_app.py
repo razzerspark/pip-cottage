@@ -1,0 +1,30 @@
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+def test_mail_friends_saves_and_timeline():
+    with TestClient(app) as c:
+        assert c.get("/api/state").status_code == 200
+        # write to Pip, add and remove a friend
+        assert c.post("/api/mail/write", json={"body": "Hello Pip!"}).json()["ok"]
+        f = c.post("/api/friends", json={"name": "Sam", "who": "a friend"}).json()
+        assert any(x["name"] == "Sam" for x in c.get("/api/mail").json()["cast"])
+        assert c.delete(f"/api/friends/{f['id']}").json()["ok"]
+        assert c.delete("/api/friends/grandma").status_code == 404     # the built-in cast can't be removed
+        # the postman, and a post on the timeline
+        assert c.post("/api/mail/deliver_now").json()["ok"]
+        assert c.post("/api/timeline/post_now").json()["posts"] >= 1
+        assert "article" in c.get("/timeline").text
+        # a new game keeps the old Pip, and loading him brings everything back
+        first = c.get("/api/saves").json()["current"]["id"]
+        c.post("/api/chat", json={"text": "remember the blue kite"})
+        assert c.post("/api/saves/new", json={}).json()["ok"]
+        s = c.get("/api/saves").json()
+        assert s["current"]["id"] != first and any(x["id"] == first for x in s["saves"])
+        assert c.get("/api/mail").json()["letters"] == []
+        assert c.post(f"/api/saves/load/{first}", json={}).json()["ok"]
+        state = c.get("/api/state").json()
+        assert any("blue kite" in m["text"] for m in state["chat"])
+        assert len(c.get("/api/mail").json()["letters"]) >= 2
+        assert c.get("/api/saves").json()["current"]["id"] == first

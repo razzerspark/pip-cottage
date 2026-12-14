@@ -19,6 +19,7 @@ from .config import CFG
 from . import intent, library, lookup as web, ollama_help
 from .mail import Mailbox, fallback_letter, PLACES
 from .timeline import Timeline, fallback_post
+from .saves import Saves
 from .memory import ChatLog, Notes, Store
 from .world import GRANTABLE, World
 
@@ -30,6 +31,38 @@ pending_replies = []   # (due time, letter id): Pip writing back to you
 timeline = Timeline(CFG.DATA_DIR / "timeline.json", store, CFG.DATA_DIR / "timeline_photos")
 if CFG.DESKTOP and os.environ.get("PIP_EXPORT_DIR"):
     timeline.export_dir = os.environ["PIP_EXPORT_DIR"]
+
+
+saves = Saves(CFG.DATA_DIR)
+
+
+def pip_id():
+    import uuid as _u
+    return world.s["meta"].setdefault("pip_id", _u.uuid4().hex[:12])
+
+
+def pip_meta():
+    days = max(1, int((time.time() - world.s.get("created", time.time())) // 86400) + 1)
+    return {"name": CFG.CREATURE_NAME, "started": world.s.get("created"), "days": days,
+            "memories": len(world.s["memories"]), "letters": len(mailbox.d["letters"]),
+            "posts": len(timeline.d["posts"]), "season": world.season()[0]}
+
+
+def reload_life():
+    """After a new game or a load: every part of Pip's life re-reads its files."""
+    world.s = None
+    world.load()
+    notes.items = store.read_json(notes.path, [])
+    fresh_mail = Mailbox(CFG.DATA_DIR / "mail.json", store)
+    mailbox.d = fresh_mail.d
+    export = timeline.export_dir
+    fresh_tl = Timeline(CFG.DATA_DIR / "timeline.json", store, CFG.DATA_DIR / "timeline_photos")
+    timeline.d = fresh_tl.d
+    timeline.photos.mkdir(parents=True, exist_ok=True)
+    timeline.export_dir = export
+    chatlog.dir.mkdir(parents=True, exist_ok=True)
+    pending_replies.clear()
+    world.save(force_backup=True)
 
 
 def timeline_event(what, detail=""):
@@ -841,6 +874,70 @@ async def post_now():
     timeline.d["next_try"] = 0
     await maybe_post(time.time() + 1, force=True, photo=True)
     return {"ok": True, "posts": len(timeline.d["posts"])}
+
+
+@app.get("/api/saves")
+async def list_saves():
+    cur = pip_id()
+    return {"current": {"id": cur, **pip_meta()}, "saves": [s for s in saves.list() if s["id"] != cur]}
+
+
+class SaveIn(BaseModel):
+    snapshot: str | None = None    # a JPEG of the current moment, for the Load game list
+    name: str | None = None        # a new game can have a new name
+
+
+def _snap(body):
+    import base64 as _b64
+    if body.snapshot and body.snapshot.startswith("data:image/jpeg;base64,") and len(body.snapshot) < 2_000_000:
+        return _b64.b64decode(body.snapshot.split(",", 1)[1])
+    return None
+
+
+@app.post("/api/saves/new")
+async def new_game(body: SaveIn):
+    """Start a fresh Pip. The current one is saved first; nothing is ever deleted."""
+    world.save(force_backup=True)
+    saves.archive(pip_id(), pip_meta(), _snap(body))
+    saves.clear_active()
+    if body.name and body.name.strip():
+        p = load_prefs()
+        p["creature_name"] = body.name.strip()[:24]
+        save_prefs(p)
+        apply_names(p)
+    reload_life()
+    return {"ok": True, "id": pip_id()}
+
+
+@app.post("/api/saves/load/{sid}")
+async def load_game(sid: str, body: SaveIn):
+    """Go back to an older Pip, exactly as he was. The current one is saved first."""
+    if sid == pip_id():
+        return {"ok": True}
+    target = next((s for s in saves.list() if s["id"] == sid), None)
+    if not target:
+        raise HTTPException(404, "no such save")
+    world.save(force_backup=True)
+    saves.archive(pip_id(), pip_meta(), _snap(body))
+    saves.restore(sid)
+    if target.get("name"):
+        p = load_prefs()
+        p["creature_name"] = target["name"]
+        save_prefs(p)
+        apply_names(p)
+    reload_life()
+    return {"ok": True, "id": pip_id()}
+
+
+@app.get("/api/saves/{sid}/snapshot")
+async def save_snapshot(sid: str):
+    try:
+        f = saves.snapshot_path(sid)
+    except ValueError:
+        raise HTTPException(400, "bad id")
+    if not f.exists():
+        raise HTTPException(404, "no snapshot")
+    return FileResponse(f)
 
 
 @app.get("/api/mail")
