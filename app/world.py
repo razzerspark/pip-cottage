@@ -1,0 +1,445 @@
+"""The world: a one-room cottage, its objects, and the creature living in it.
+
+All game rules live here. The LLM never mutates state directly; it only picks
+from options this module offers, and this module applies the results.
+"""
+import json
+import random
+import time
+import uuid
+
+from .config import CFG, now_local
+
+W, H = 12, 8          # room size in tiles
+FLOOR_TOP = 2         # rows 0-1 are wall
+NEEDS = ("energy", "hunger", "fun", "social")
+DECAY = {"energy": 0.30, "hunger": 0.45, "fun": 0.70, "social": 0.25}  # points per real minute
+GRANTABLE = ("food", "book", "toy", "plant", "lamp", "decoration")
+
+ACTIONS = {
+    "eat":    dict(kinds=("food_bowl",), dur=25, fx={"hunger": 45}, label="eating"),
+    "read":   dict(kinds=("bookshelf",), dur=300, fx={}, label="reading"),
+    "gaze":   dict(kinds=("window",), dur=90, fx={"fun": 8, "social": 3}, label="looking out of the window"),
+    "water":  dict(kinds=("plant",), dur=20, fx={"fun": 5}, label="watering"),
+    "draw":   dict(kinds=("desk",), dur=240, fx={"fun": 25, "energy": -3}, label="drawing"),
+    "play":   dict(kinds=("toy",), dur=120, fx={"fun": 35, "energy": -6}, label="playing with"),
+    "admire": dict(kinds=("decoration", "lamp"), dur=30, fx={"fun": 6}, label="admiring"),
+    "sleep":  dict(kinds=("bed",), dur=None, fx={}, label="sleeping"),
+    "wander": dict(kinds=(), dur=0, fx={"fun": 2}, label="wandering about"),
+    "think":  dict(kinds=(), dur=40, fx={}, label="thinking"),
+}
+
+DRAWING_IDEAS = ["a moon with a hat", "the fern, but enormous", "a map of somewhere that doesn't exist",
+                 f"{CFG.OWNER_NAME}, from memory", "a very serious cloud", "the view, but at night",
+                 "a house for a snail", "a self-portrait (flattering)"]
+IDLE_THOUGHTS = ["hm.", "what's out there, I wonder", "the floor is nice today", "I could do something...",
+                 "la la la", "I should tidy. I won't.", "is it nearly snack time?"]
+
+
+def _obj(kind, name, x, y, **meta):
+    return {"id": uuid.uuid4().hex[:8], "kind": kind, "name": name, "x": x, "y": y, "meta": meta}
+
+
+def default_state():
+    t = time.time()
+    return {
+        "version": 1,
+        "created": t,
+        "creature": {
+            "name": CFG.CREATURE_NAME, "x": 4, "y": 5,
+            "needs": {"energy": 80.0, "hunger": 70.0, "fun": 60.0, "social": 50.0},
+            "action": None, "thought": "oh! hello, new home.", "thought_at": t, "last_action": None,
+        },
+        "objects": [
+            _obj("bed", "Bed", 1, 2),
+            _obj("window", "Window", 5, 1),
+            _obj("plant", "Little fern", 7, 2, water=60.0, growth=10.0),
+            _obj("bookshelf", "Bookshelf", 9, 2, books=[
+                {"title": "The Lighthouse Keeper's Cat", "reads": 0},
+                {"title": "A Short History of Clouds", "reads": 0},
+                {"title": "Soup: A Love Story", "reads": 0}]),
+            _obj("desk", "Desk", 10, 5, drawings=[]),
+            _obj("food_bowl", "Food bowl", 2, 6, food=6),
+        ],
+        "requests": [], "memories": [], "chat": [], "diary": [],
+        "meta": {"last_tick": t, "last_llm_decide": 0, "last_request": 0, "last_req_check": 0,
+                 "last_diary_date": ""},
+    }
+
+
+def stand_tile(o):
+    if o["kind"] == "bed":
+        return o["x"], o["y"]
+    return o["x"], min(H - 1, max(FLOOR_TOP, o["y"] + 1))
+
+
+def clamp(v):
+    return max(0.0, min(100.0, v))
+
+
+class World:
+    def __init__(self, path):
+        self.path = path
+        self.s = None
+        self.signals = []  # things the main loop should hand to the brain
+        self.weather = None  # live weather, filled in by main.fetch_weather
+
+    # ---------- persistence ----------
+    def load(self):
+        if self.path.exists():
+            self.s = json.loads(self.path.read_text(encoding="utf-8"))
+            away = time.time() - self.s["meta"]["last_tick"]
+            self.c["action"] = None
+            if away > 120:
+                self._decay(min(away, 3 * 3600))
+                self.remember(f"everything went dark for a while ({int(away // 60)} minutes). strange.")
+        else:
+            self.s = default_state()
+            self.remember("I woke up in a little cottage. it seems to be mine.")
+        self.s["meta"]["last_tick"] = time.time()
+
+    def save(self):
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.s, indent=1), encoding="utf-8")
+        tmp.replace(self.path)
+
+    # ---------- helpers ----------
+    @property
+    def c(self):
+        return self.s["creature"]
+
+    def objs(self, *kinds):
+        return [o for o in self.s["objects"] if not kinds or o["kind"] in kinds]
+
+    def obj(self, oid):
+        return next((o for o in self.s["objects"] if o["id"] == oid), None)
+
+    def is_night(self):
+        h = now_local().hour
+        return h >= 22 or h < 7
+
+    def remember(self, text):
+        self.s["memories"].append({"t": time.time(), "text": text})
+        self.s["memories"] = self.s["memories"][-300:]
+
+    def say(self, thought):
+        if thought:
+            self.c["thought"] = thought[:200]
+            self.c["thought_at"] = time.time()
+
+    def food(self):
+        bowls = self.objs("food_bowl")
+        return bowls[0]["meta"].get("food", 0) if bowls else 0
+
+    def pending(self):
+        return [r for r in self.s["requests"] if r["status"] == "pending"]
+
+    def mood(self):
+        n = self.c["needs"]
+        low = min(n, key=n.get)
+        if self.c["action"] and self.c["action"]["type"] == "sleep" and self.c["action"]["phase"] == "do":
+            return "asleep"
+        if n[low] < 15:
+            return {"energy": "exhausted", "hunger": "starving", "fun": "bored stiff", "social": "lonely"}[low]
+        if n[low] < 35:
+            return {"energy": "sleepy", "hunger": "peckish", "fun": "restless", "social": "a bit lonely"}[low]
+        avg = sum(n.values()) / 4
+        return "delighted" if avg > 80 else "content" if avg > 55 else "so-so"
+
+    # ---------- simulation ----------
+    def _decay(self, dt):
+        sc = CFG.TIME_SCALE
+        act = self.c["action"]
+        asleep = act and act["type"] == "sleep" and act["phase"] == "do"
+        for k in NEEDS:
+            rate = DECAY[k] * (0.5 if asleep and k == "hunger" else 1)
+            if k == "energy" and asleep:
+                self.c["needs"][k] = clamp(self.c["needs"][k] + 0.45 * dt / 60 * sc)
+            elif not (asleep and k in ("fun", "social")):
+                self.c["needs"][k] = clamp(self.c["needs"][k] - rate * dt / 60 * sc)
+        for p in self.objs("plant"):
+            m = p["meta"]
+            m["water"] = clamp(m.get("water", 50) - 0.08 * dt / 60 * sc)
+            if m["water"] > 20:
+                m["growth"] = clamp(m.get("growth", 0) + 0.01 * dt / 60 * sc)
+
+    def tick(self, dt):
+        t = time.time()
+        self.s["meta"]["last_tick"] = t
+        self._decay(dt)
+        act = self.c["action"]
+        if act is None:
+            self._choose()
+        elif act["phase"] == "walk":
+            self._step(act)
+        elif act["phase"] == "ponder":
+            if t - act["since"] > CFG.LLM_TIMEOUT + 5:
+                self.c["action"] = None
+                self._choose(allow_llm=False)
+        elif act["phase"] == "do":
+            if act["type"] == "sleep":
+                n = self.c["needs"]["energy"]
+                if not self.is_night() and n >= 90:
+                    self._finish(act)
+            elif t >= act["ends_at"]:
+                self._finish(act)
+        if t - self.s["meta"]["last_req_check"] > 60:
+            self.s["meta"]["last_req_check"] = t
+            self._check_wants()
+
+    def _step(self, act):
+        tx, ty = act["tx"], act["ty"]
+        x, y = self.c["x"], self.c["y"]
+        if (x, y) == (tx, ty):
+            act["phase"] = "do"
+            dur = ACTIONS[act["type"]]["dur"]
+            act["ends_at"] = time.time() + (dur or 0) / CFG.TIME_SCALE
+            if act["type"] == "sleep":
+                self._maybe_diary()
+            return
+        if x != tx:
+            self.c["x"] += 1 if tx > x else -1
+        else:
+            self.c["y"] += 1 if ty > y else -1
+
+    def options(self):
+        """Actions available right now, as ids the brain can pick from."""
+        out = []
+        for name, a in ACTIONS.items():
+            if not a["kinds"]:
+                out.append({"id": name, "desc": a["label"]})
+                continue
+            for o in self.objs(*a["kinds"]):
+                if name == "eat" and o["meta"].get("food", 0) <= 0:
+                    continue
+                desc = f'{a["label"]} ({o["name"]})'
+                if name == "read":
+                    unread = [b for b in o["meta"].get("books", []) if b["reads"] == 0]
+                    desc = f'read a book ({len(unread)} unread)' if unread else "reread an old book (all read already)"
+                out.append({"id": f"{name}:{o['id']}", "desc": desc})
+        return out
+
+    def _choose(self, allow_llm=True):
+        n = self.c["needs"]
+        # survival overrides first, no brain needed
+        if n["hunger"] < 15 and self.food() > 0:
+            return self.start(f"eat:{self.objs('food_bowl')[0]['id']}", "tummy. rumbling. food.")
+        if (n["energy"] < 15 or (self.is_night() and n["energy"] < 85)) and self.objs("bed"):
+            return self.start(f"sleep:{self.objs('bed')[0]['id']}", "*yawns* bedtime.")
+        t = time.time()
+        if allow_llm and CFG.LLM_ENABLED and t - self.s["meta"]["last_llm_decide"] > CFG.LLM_DECIDE_EVERY:
+            self.s["meta"]["last_llm_decide"] = t
+            self.c["action"] = {"type": "think", "phase": "ponder", "since": t}
+            self.signals.append(("decide", None))
+            return
+        self.start(self._rule_pick(), None)
+
+    def _rule_pick(self):
+        n = self.c["needs"]
+        best, best_s = "wander", -1
+        for opt in self.options():
+            a = opt["id"].split(":")[0]
+            o = self.obj(opt["id"].split(":")[1]) if ":" in opt["id"] else None
+            s = {
+                "eat": (100 - n["hunger"]) * 1.2,
+                "sleep": (100 - n["energy"]) * 1.0 + (40 if self.is_night() else -20),
+                "read": (100 - n["fun"]) * (0.8 if opt["desc"].startswith("read a book") else 0.35),
+                "draw": (100 - n["fun"]) * 0.7,
+                "play": (100 - n["fun"]) * 0.9,
+                "gaze": 20 + (100 - n["social"]) * 0.3 + (25 if self.weather and self.weather["code"] >= 51 else 0),
+                "water": (70 - o["meta"].get("water", 50)) * 1.5 if o else 0,
+                "admire": 15, "wander": 20, "think": 10,
+            }.get(a, 0)
+            if a == self.c.get("last_action"):
+                s -= 25
+            s += random.uniform(0, 25)
+            if s > best_s:
+                best, best_s = opt["id"], s
+        return best
+
+    def start(self, opt_id, thought, idea=None):
+        a, _, oid = opt_id.partition(":")
+        if a not in ACTIONS:
+            a, oid = "wander", ""
+        o = self.obj(oid) if oid else None
+        if ACTIONS[a]["kinds"] and not o:
+            a, o = "wander", None
+        if o:
+            tx, ty = stand_tile(o)
+        elif a == "wander":
+            tx, ty = random.randint(0, W - 1), random.randint(FLOOR_TOP, H - 1)
+        else:
+            tx, ty = self.c["x"], self.c["y"]
+        self.c["action"] = {"type": a, "obj": o["id"] if o else None, "phase": "walk", "tx": tx, "ty": ty,
+                             "idea": idea}
+        self.say(thought or (random.choice(IDLE_THOUGHTS) if random.random() < 0.3 else None))
+
+    def _finish(self, act):
+        a, o = act["type"], self.obj(act.get("obj") or "")
+        n = self.c["needs"]
+        for k, v in ACTIONS[a]["fx"].items():
+            n[k] = clamp(n[k] + v)
+        if a == "eat" and o:
+            o["meta"]["food"] = max(0, o["meta"].get("food", 0) - 1)
+            self.remember(f"had a snack ({o['meta']['food']} left in the bowl)")
+        elif a == "read" and o:
+            books = o["meta"].get("books", [])
+            if books:
+                b = min(books, key=lambda b: (b["reads"], random.random()))
+                b["reads"] += 1
+                n["fun"] = clamp(n["fun"] + (30 if b["reads"] == 1 else max(4, 30 - 13 * (b["reads"] - 1))))
+                self.remember(f'read "{b["title"]}"' + ("" if b["reads"] == 1 else f" again (time #{b['reads']}, bit dull)"))
+        elif a == "draw" and o:
+            idea = act.get("idea") or random.choice(DRAWING_IDEAS)
+            o["meta"].setdefault("drawings", []).append({"t": time.time(), "title": idea})
+            self.remember(f"drew {idea}")
+        elif a == "water" and o:
+            o["meta"]["water"] = 100.0
+            self.remember(f"watered {o['name']}")
+        elif a in ("play", "admire") and o:
+            self.remember(f"{ACTIONS[a]['label']} {o['name']}")
+        elif a == "sleep":
+            self.remember("woke up" + (" feeling fresh" if n["energy"] > 85 else ""))
+            self.say("*stretches* morning.")
+        elif a == "gaze":
+            self.remember("looked out of the window for a while")
+        self.c["last_action"] = a
+        self.c["action"] = None
+
+    # ---------- wants & requests ----------
+    def _check_wants(self):
+        t = time.time()
+        pend = self.pending()
+        kinds = {r["kind"] for r in pend}
+        if t - self.s["meta"]["last_request"] < 20 * 60 / CFG.TIME_SCALE or len(pend) >= 3:
+            return
+        want = None
+        if self.food() == 0 and "food" not in kinds:
+            want = "food"
+        elif "book" not in kinds and all(b["reads"] >= 2 for s in self.objs("bookshelf") for b in s["meta"].get("books", [])) \
+                and self.c["needs"]["fun"] < 60:
+            want = "book"
+        elif random.random() < (1 / 300) * CFG.TIME_SCALE:  # ~ once per 5 hours of awake time
+            want = random.choice([k for k in GRANTABLE if k != "food"])
+        if want and not (self.c["action"] and self.c["action"]["type"] == "sleep"):
+            self.s["meta"]["last_request"] = t
+            self.signals.append(("request", want))
+
+    def add_request(self, kind, item, message):
+        if kind not in GRANTABLE:
+            kind = "decoration"
+        r = {"id": uuid.uuid4().hex[:8], "t": time.time(), "kind": kind, "item": (item or kind)[:60],
+             "message": (message or "")[:300], "status": "pending", "note": ""}
+        self.s["requests"].append(r)
+        self.s["requests"] = self.s["requests"][-50:]
+        self.remember(f"asked {CFG.OWNER_NAME} for {r['item']}")
+        self.say(r["message"] or f"I'd really like {r['item']}...")
+        return r
+
+    def free_tile(self):
+        used = set()
+        for o in self.s["objects"]:
+            used.add((o["x"], o["y"]))
+            used.add(stand_tile(o))
+        cells = [(x, y) for x in range(W) for y in range(FLOOR_TOP, H - 1) if (x, y) not in used
+                 and (x, y + 1) not in used]
+        return random.choice(cells) if cells else (random.randint(0, W - 1), H - 2)
+
+    def grant(self, kind, item):
+        if kind == "food":
+            for b in self.objs("food_bowl")[:1]:
+                b["meta"]["food"] = b["meta"].get("food", 0) + 6
+            return
+        if kind == "book":
+            shelves = self.objs("bookshelf")
+            if shelves:
+                shelves[0]["meta"].setdefault("books", []).append({"title": item, "reads": 0})
+                return
+        x, y = self.free_tile()
+        meta = {"water": 80.0, "growth": 5.0} if kind == "plant" else {}
+        self.s["objects"].append(_obj(kind if kind in GRANTABLE else "decoration", item, x, y, **meta))
+
+    def resolve(self, rid, approve, note=""):
+        r = next((r for r in self.s["requests"] if r["id"] == rid), None)
+        if not r or r["status"] != "pending":
+            return None
+        r["status"], r["note"] = ("approved" if approve else "denied"), note[:200]
+        if approve:
+            self.grant(r["kind"], r["item"])
+            self.c["needs"]["social"] = clamp(self.c["needs"]["social"] + 10)
+            self.c["needs"]["fun"] = clamp(self.c["needs"]["fun"] + 10)
+            self.remember(f"{CFG.OWNER_NAME} gave me {r['item']}!" + (f' they said: "{note}"' if note else ""))
+            self.say(f"{r['item']}! for me!")
+        else:
+            self.remember(f"{CFG.OWNER_NAME} said no to {r['item']}." + (f' they said: "{note}"' if note else ""))
+            self.say("oh. okay. hmph.")
+        return r
+
+    def gift(self, kind, item):
+        self.grant(kind, item)
+        self.c["needs"]["social"] = clamp(self.c["needs"]["social"] + 20)
+        self.c["needs"]["fun"] = clamp(self.c["needs"]["fun"] + 10)
+        self.remember(f"{CFG.OWNER_NAME} surprised me with {item}!")
+        self.say(f"a surprise?! {item}!")
+
+    def _maybe_diary(self):
+        d = now_local()
+        if d.hour < 4:
+            return
+        key = d.strftime("%Y-%m-%d")
+        if d.hour >= 20 and self.s["meta"]["last_diary_date"] != key:
+            self.s["meta"]["last_diary_date"] = key
+            self.signals.append(("diary", key))
+
+    # ---------- views ----------
+    def context(self):
+        """Plain-text situation report for the brain."""
+        d = now_local()
+        n = self.c["needs"]
+        words = lambda v: "very low" if v < 15 else "low" if v < 35 else "okay" if v < 65 else "high"
+        items = []
+        for o in self.s["objects"]:
+            extra = ""
+            if o["kind"] == "food_bowl":
+                extra = f" ({o['meta'].get('food', 0)} snacks left)"
+            elif o["kind"] == "bookshelf":
+                extra = " (books: " + ", ".join(f'"{b["title"]}" read {b["reads"]}x' for b in o["meta"].get("books", [])) + ")"
+            elif o["kind"] == "plant":
+                extra = " (needs water)" if o["meta"].get("water", 50) < 30 else ""
+            items.append(o["name"] + extra)
+        mems = "\n".join(f"- {time.strftime('%a %H:%M', time.localtime(m['t']))}: {m['text']}"
+                         for m in self.s["memories"][-12:])
+        pend = ", ".join(r["item"] for r in self.pending()) or "none"
+        act = self.c["action"]
+        doing = ACTIONS[act["type"]]["label"] if act and act["phase"] == "do" else "nothing in particular"
+        w = self.weather
+        wx = f" Outside the window: {w['desc']}, {w['temp']}°C, wind {w['wind']} km/h." if w else ""
+        return (f"It is {d.strftime('%A %d %B, %H:%M')} ({'night' if self.is_night() else 'day'}).{wx}\n"
+                f"Energy {words(n['energy'])}, fullness {words(n['hunger'])}, fun {words(n['fun'])}, "
+                f"company {words(n['social'])}. Mood: {self.mood()}. Currently: {doing}.\n"
+                f"In your cottage: {'; '.join(items)}.\n"
+                f"Things you've asked {CFG.OWNER_NAME} for that are still pending: {pend}.\n"
+                f"Recent memories:\n{mems}")
+
+    def public(self):
+        act = self.c["action"]
+        label = ""
+        if act:
+            o = self.obj(act.get("obj") or "")
+            label = "pondering..." if act["phase"] == "ponder" else \
+                ("heading off to " if act["phase"] == "walk" else "") + ACTIONS[act["type"]]["label"] + \
+                (f" {o['name']}" if o and act["type"] in ("play", "admire", "water") else "")
+        d = now_local()
+        return {
+            "name": self.c["name"], "owner": CFG.OWNER_NAME,
+            "creature": {**{k: self.c[k] for k in ("x", "y", "needs", "thought", "thought_at")},
+                         "action": act["type"] if act else None, "phase": act["phase"] if act else None,
+                         "label": label or "idle", "mood": self.mood()},
+            "objects": self.s["objects"], "food": self.food(),
+            "requests": list(reversed(self.s["requests"][-20:])),
+            "chat": self.s["chat"][-60:], "diary": list(reversed(self.s["diary"][-14:])),
+            "memories": list(reversed(self.s["memories"][-40:])),
+            "time": {"hour": d.hour, "minute": d.minute, "text": d.strftime("%a %H:%M"), "night": self.is_night()},
+            "room": {"w": W, "h": H, "floor_top": FLOOR_TOP},
+            "weather": self.weather,
+        }
