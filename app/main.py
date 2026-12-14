@@ -13,12 +13,49 @@ from pydantic import BaseModel
 
 from .brain import Brain
 from .engine import Engine
+from . import updater, winsys
 from .config import CFG
 from .world import GRANTABLE, World
 
 CFG.DATA_DIR.mkdir(parents=True, exist_ok=True)
 world = World(CFG.DATA_DIR / "world.json")
 brain: Brain = None  # created at startup
+PREFS_PATH = CFG.DATA_DIR / "prefs.json"
+PREF_DEFAULTS = {"creature_name": "", "owner_name": "", "fullscreen": False, "window": "1180x760",
+                 "quality": "medium", "update_check": True, "start_with_windows": False, "tray": False}
+update_state = {"check": None, "checked_at": 0, "installing": False, "progress": [0, 0], "error": "", "ready": ""}
+
+
+def load_prefs():
+    import json
+    try:
+        return {**PREF_DEFAULTS, **json.loads(PREFS_PATH.read_text(encoding="utf-8"))}
+    except Exception:
+        return dict(PREF_DEFAULTS)
+
+
+def save_prefs(p):
+    import json
+    PREFS_PATH.write_text(json.dumps(p, indent=1), encoding="utf-8")
+
+
+def apply_names(p):
+    """Names chosen in Settings win over env vars and settings.json."""
+    if p.get("creature_name"):
+        CFG.CREATURE_NAME = p["creature_name"]
+    if p.get("owner_name"):
+        CFG.OWNER_NAME = p["owner_name"]
+    if world.s:
+        world.c["name"] = CFG.CREATURE_NAME
+
+
+async def check_updates():
+    try:
+        update_state["check"] = await updater.check(VERSION)
+        update_state["error"] = ""
+    except Exception as e:
+        update_state["error"] = f"Couldn't reach GitHub to check: {type(e).__name__}"
+    update_state["checked_at"] = time.time()
 engine: Engine = None  # desktop app only: built-in brain and first-run setup
 STATIC = Path(__file__).parent / "static"
 
@@ -106,7 +143,7 @@ def code_version():
     if stamp.exists():
         return stamp.read_text().strip()
     try:
-        return subprocess.run(["git", "-C", str(Path(__file__).parent.parent), "log", "-1", "--format=%h %s"],
+        return subprocess.run(["git", "-C", str(Path(__file__).parent.parent), "log", "-1", "--format=%h"],
                               capture_output=True, text=True, timeout=5).stdout.strip() or "local"
     except Exception:
         return "local"
@@ -174,15 +211,19 @@ async def lifespan(app):
     global brain, engine
     brain = Brain()
     world.load()
+    apply_names(load_prefs())
     if CFG.DESKTOP:
         brain.connected = False
         engine = Engine(CFG.DATA_DIR)
         asyncio.create_task(engine.boot(brain))
+        updater.cleanup_old()
+        if load_prefs()["update_check"]:
+            asyncio.create_task(check_updates())
     task = asyncio.create_task(life_loop())
-    updater = asyncio.create_task(update_loop())
+    git_updates = asyncio.create_task(update_loop())
     yield
     task.cancel()
-    updater.cancel()
+    git_updates.cancel()
     if engine:
         engine.stop()
     world.save()
@@ -299,6 +340,115 @@ async def setup_reset():
         raise HTTPException(400, "setup is only for the desktop app")
     brain.connected = False
     engine.remove()
+    return {"ok": True}
+
+
+class SettingsIn(BaseModel):
+    creature_name: str | None = None
+    owner_name: str | None = None
+    fullscreen: bool | None = None
+    window: str | None = None
+    quality: str | None = None
+    update_check: bool | None = None
+    start_with_windows: bool | None = None
+    tray: bool | None = None
+    weather: bool | None = None
+
+
+@app.get("/api/settings")
+async def get_settings():
+    p = load_prefs()
+    return {**p, "creature_name": CFG.CREATURE_NAME, "owner_name": CFG.OWNER_NAME,
+            "soul": brain.soul, "desktop": CFG.DESKTOP, "can_autostart": winsys.can_autostart(),
+            "weather": engine.prefs.get("weather", False) if engine else CFG.WEATHER != "off",
+            "ollama": bool(engine and await engine._ollama_models()),
+            "brain_mode": engine.prefs.get("brain") if engine else "server"}
+
+
+@app.post("/api/settings")
+async def set_settings(body: SettingsIn):
+    p = load_prefs()
+    changes = {k: v for k, v in body.model_dump().items() if v is not None}
+    if "creature_name" in changes:
+        changes["creature_name"] = changes["creature_name"].strip()[:24] or "Pip"
+    if "owner_name" in changes:
+        changes["owner_name"] = changes["owner_name"].strip()[:24] or "friend"
+    if changes.get("quality") not in (None, "low", "medium", "high"):
+        raise HTTPException(400, "quality must be low, medium or high")
+    if "weather" in changes:
+        on = changes.pop("weather")
+        if engine:
+            engine.save_prefs(weather=on)
+        if on:
+            asyncio.create_task(fetch_weather())
+        else:
+            world.weather = None
+    if "start_with_windows" in changes and not winsys.set_autostart(changes["start_with_windows"]):
+        changes["start_with_windows"] = False
+    p.update(changes)
+    save_prefs(p)
+    apply_names(p)
+    return await get_settings()
+
+
+class SoulIn(BaseModel):
+    text: str
+
+
+@app.post("/api/settings/soul")
+async def set_soul(body: SoulIn):
+    from .config import DEFAULT_SOUL
+    text = body.text.strip() or DEFAULT_SOUL
+    (CFG.DATA_DIR / "soul.md").write_text(text[:8000], encoding="utf-8")
+    brain.soul = text[:8000]
+    world.remember("felt like a slightly different version of myself today.")
+    return {"ok": True, "soul": brain.soul}
+
+
+@app.post("/api/brain/ollama")
+async def use_ollama():
+    if not engine or not await engine._ollama_models():
+        raise HTTPException(400, "Ollama isn't running on this PC")
+    engine.stop()
+    engine.save_prefs(brain="ollama")
+    await engine.boot(brain)
+    return {"ok": True}
+
+
+@app.post("/api/brain/change")
+async def change_brain():
+    """Show the brain chooser again without deleting anything already downloaded."""
+    if not engine:
+        raise HTTPException(400, "desktop app only")
+    engine.stop()
+    brain.connected = False
+    engine.status = "needs_setup"
+    return {"ok": True}
+
+
+@app.get("/api/update")
+async def get_update(check: bool = False):
+    if check:
+        await check_updates()
+    return {**update_state, "auto": load_prefs()["update_check"], "version": VERSION}
+
+
+@app.post("/api/update/install")
+async def install_update():
+    if update_state["installing"]:
+        raise HTTPException(409, "already updating")
+
+    async def run():
+        update_state.update(installing=True, error="", ready="")
+        try:
+            world.save()
+            path = await updater.install(lambda d, t: update_state.__setitem__("progress", [d, t]))
+            update_state["ready"] = path
+        except Exception as e:
+            update_state["error"] = str(e)[:300]
+        finally:
+            update_state["installing"] = False
+    asyncio.create_task(run())
     return {"ok": True}
 
 

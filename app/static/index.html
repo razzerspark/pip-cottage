@@ -63,12 +63,29 @@
   .about h3 { font-size:14px; margin:14px 0 4px; color:var(--acc); }
   .about p, .about li { color:var(--dim); margin:4px 0; }
   .about code { color:var(--text); word-break:break-all; }
+  .menubtn { background:none; border:1px solid var(--line); color:var(--text); border-radius:6px; padding:2px 9px; cursor:pointer; font:inherit; margin-right:8px; }
+  #menu { z-index:20; }
+  .menu { background:var(--panel); border:1px solid var(--line); border-radius:14px; width:100%; max-width:720px; padding:24px; max-height:92vh; overflow-y:auto; }
+  .menu h2 { margin:0; font-size:26px; } .menu .sub { color:var(--dim); margin:4px 0 18px; font-size:12px; }
+  .mlist { display:flex; flex-direction:column; gap:8px; max-width:320px; }
+  .mlist button { text-align:left; font:inherit; font-size:16px; padding:11px 14px; border-radius:8px; border:1px solid var(--line); background:#2c2540; color:var(--text); cursor:pointer; }
+  .mlist button:hover { border-color:var(--acc); }
+  .mlist button.primary { background:var(--acc); color:#221; font-weight:bold; border:0; }
+  .set { display:flex; justify-content:space-between; gap:14px; align-items:center; padding:10px 0; border-bottom:1px dashed var(--line); }
+  .set .what small { display:block; color:var(--dim); }
+  .set input[type=text], .set select { flex:none; width:200px; }
+  .switch { flex:none; width:44px; height:24px; border-radius:12px; background:#151120; border:1px solid var(--line); position:relative; cursor:pointer; }
+  .switch::after { content:''; position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%; background:var(--dim); transition:.2s; }
+  .switch.on { background:var(--good); } .switch.on::after { left:22px; background:#fff; }
+  .switch.off-limits { opacity:.4; cursor:not-allowed; }
+  textarea.soul { width:100%; min-height:220px; background:#151120; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px; font:12px/1.45 ui-monospace, Consolas, monospace; }
+  .notes { white-space:pre-wrap; background:#151120; border-radius:6px; padding:8px; color:var(--dim); max-height:200px; overflow:auto; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div>
-    <h1><span id="title">the cottage</span><small id="clock"></small></h1>
+    <h1><span><button class="menubtn" id="openmenu" title="Menu (Esc)">☰</button><span id="title">the cottage</span></span><small id="clock"></small></h1>
     <canvas id="c" width="576" height="384"></canvas>
     <div class="card status">
       <div class="doing">mood: <b id="mood">…</b> · <span id="label">…</span></div>
@@ -111,6 +128,7 @@
     </div>
   </div>
 </div>
+<div class="overlay" id="menu"><div class="menu" id="menubox"></div></div>
 <div class="overlay" id="setup"><div class="modal" id="setupbox"></div></div>
 <script>
 const T = 48, P = 3;               // tile size, art pixel size (16x16 art per tile)
@@ -279,11 +297,11 @@ function render(){
     b.status==='error' ? `brain: can't reach ${b.model}. ${b.error}` : `brain: ${b.source && b.source.startsWith('http') ? b.model : (b.source||b.model)} · ${b.status}`;
   be.textContent += S.version ? `  ·  code: ${S.version}` : '';
 
-  if (S.chat.length !== lastChatLen){
+  if (S.chat.length + S.name !== lastChatLen){
     const log = document.getElementById('chatlog');
     log.innerHTML = S.chat.map(m=>`<div class="msg ${m.who}">${esc(m.text)}</div>`).join('') ||
       `<div style="color:var(--dim)">${S.name} hasn't talked to anyone yet. Say hello.</div>`;
-    log.scrollTop = log.scrollHeight; lastChatLen = S.chat.length;
+    log.scrollTop = log.scrollHeight; lastChatLen = S.chat.length + S.name;
   }
   const pend = S.requests.filter(r=>r.status==='pending').length, rn = document.getElementById('reqn');
   rn.style.display = pend ? '' : 'none'; rn.textContent = pend;
@@ -358,10 +376,10 @@ function renderSetup(){
   };
 }
 
-function renderAbout(){
+function renderAbout(target='p-about'){
   const a = S.about || {}, st = S.setup, b = S.brain;
   const brainLine = !b.enabled ? 'none: simple instincts only' : `${esc(b.source || '')}${b.model ? ` (${esc(b.model)})` : ''}`;
-  document.getElementById('p-about').innerHTML = `
+  document.getElementById(target).innerHTML = `
     <h3>Made with AI</h3>
     <p>${esc(S.name)} is an AI character, and this app was built with <b>Claude</b>, Anthropic's AI, which wrote most of the code.
       It's free and open source: <a href="https://github.com/razzerspark/pip-cottage" target="_blank">github.com/razzerspark/pip-cottage</a>.</p>
@@ -396,8 +414,134 @@ function confirmRemove(){
   rmArmed = false; return true;
 }
 
+// ---------- main menu & settings ----------
+const menuEl = document.getElementById('menu'), menuBox = document.getElementById('menubox');
+let menuView = 'main', setTab = 'display', SET = null, menuShownOnce = false;
+const desk = () => window.pywebview && window.pywebview.api;
+const sw = (id, on, disabled) => `<div class="switch ${on?'on':''} ${disabled?'off-limits':''}" id="${id}"></div>`;
+async function getJSON(u){ return (await fetch(u)).json(); }
+
+async function openMenu(view='main'){
+  menuView = view; menuEl.classList.add('on');
+  SET = await getJSON('api/settings');
+  drawMenu();
+}
+function closeMenu(){ menuEl.classList.remove('on'); }
+document.getElementById('openmenu').onclick = () => openMenu();
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { menuEl.classList.contains('on') ? (menuView==='main' ? closeMenu() : openMenu('main')) : openMenu(); }
+  if (e.key === 'F11') { e.preventDefault(); setPref({fullscreen: !(SET && SET.fullscreen)}); }
+});
+async function setPref(change){
+  SET = await post('api/settings', change);
+  if ('fullscreen' in change && desk()) desk().set_fullscreen(change.fullscreen);
+  if ('window' in change && desk()) { const [w,h] = change.window.split('x'); desk().set_size(w, h); }
+  if (menuEl.classList.contains('on')) drawMenu();
+}
+
+function drawMenu(){
+  const back = `<div class="row"><button class="ghost" onclick="openMenu('main')">← back</button></div>`;
+  const upd = window.UPD;
+  if (menuView === 'main'){
+    menuBox.innerHTML = `<h2>${esc(S ? S.name : 'Pip')}'s cottage</h2>
+      <div class="sub">${esc(S && S.version || '')} · made with Claude</div>
+      <div class="mlist">
+        <button class="primary" onclick="closeMenu()">Continue</button>
+        <button onclick="openMenu('settings')">Settings</button>
+        <button onclick="openMenu('updates')">Updates${upd && upd.check && upd.check.available ? ' <span class="badge">new</span>' : ''}</button>
+        <button onclick="openMenu('about')">About &amp; privacy</button>
+        ${desk() ? `<button onclick="quitApp()">Quit</button>` : ''}
+      </div>`;
+    return;
+  }
+  if (menuView === 'about'){
+    menuBox.innerHTML = `<h2>About &amp; privacy</h2><div class="about" id="aboutbox"></div>${back}`;
+    renderAbout('aboutbox'); return;
+  }
+  if (menuView === 'updates') return drawUpdates(back);
+  // settings
+  const tabs = [['display','Display'],['pip','Pip & you'],['brain','Brain & weather'],['system','System']];
+  let body = '';
+  if (setTab === 'display') body = `
+    <div class="set"><div class="what">Fullscreen<small>Also F11. Esc opens this menu.</small></div>${sw('s-fs', SET.fullscreen, !desk())}</div>
+    <div class="set"><div class="what">Window size<small>${desk() ? 'When not fullscreen.' : 'Only in the desktop app.'}</small></div>
+      <select id="s-win" ${desk()?'':'disabled'}>${['1180x760','1440x900','1600x1000','1920x1080'].map(v=>`<option ${v===SET.window?'selected':''}>${v}</option>`).join('')}</select></div>
+    <div class="set"><div class="what">3D graphics quality<small>For the 3D cottage coming in Pip 2.0. Lower is kinder to older PCs.</small></div>
+      <select id="s-q">${['low','medium','high'].map(v=>`<option ${v===SET.quality?'selected':''}>${v}</option>`).join('')}</select></div>`;
+  if (setTab === 'pip') body = `
+    <div class="set"><div class="what">${esc(S.name)}'s name</div><input type="text" id="s-cn" value="${esc(SET.creature_name)}" maxlength="24"></div>
+    <div class="set"><div class="what">What ${esc(S.name)} calls you<small>Stays on this ${SET.desktop?'PC':'server'}.</small></div><input type="text" id="s-on" value="${esc(SET.owner_name)}" maxlength="24"></div>
+    <div class="row"><button class="go" id="s-names">Save names</button></div>
+    <h3 style="margin:18px 0 6px">Personality (soul)</h3>
+    <p style="color:var(--dim);margin:0 0 6px">This is what ${esc(S.name)} reads to know who it is. Change it however you like.</p>
+    <textarea class="soul" id="s-soul">${esc(SET.soul)}</textarea>
+    <div class="row"><button class="go" id="s-soulsave">Save personality</button><button class="ghost" id="s-soulreset">Reset to default</button></div>`;
+  if (setTab === 'brain') {
+    const b = S.brain;
+    body = `
+    <div class="set"><div class="what">Brain<small>${b.enabled ? esc(b.source || b.model) + (b.model && b.source && !b.source.startsWith('http') ? '' : '') : 'None: simple instincts only'}</small></div></div>
+    ${SET.desktop ? `<div class="row">
+      <button class="ghost" id="s-change">Choose a different brain</button>
+      ${SET.ollama && SET.brain_mode !== 'ollama' ? `<button class="ghost" id="s-ollama">Use Ollama on this PC</button>` : ''}
+      ${SET.brain_mode === 'builtin' ? `<button class="ghost" id="s-remove">Delete downloaded brain</button>` : ''}</div>`
+      : `<p style="color:var(--dim)">On a server, the brain is set with environment variables (see the README).</p>`}
+    <div class="set"><div class="what">Real weather outside the window<small>Rough location (about 10 km) from your internet connection via get.geojs.io, weather from api.open-meteo.com. Never saved or shown.</small></div>${sw('s-wx', SET.weather)}</div>`;
+  }
+  if (setTab === 'system') body = `
+    <div class="set"><div class="what">Start ${esc(S.name)} with Windows<small>${SET.can_autostart ? 'Starts quietly in the tray when you log in. You can also turn this off in Task Manager → Startup apps.' : 'Only available in the Windows .exe.'}</small></div>${sw('s-auto', SET.start_with_windows, !SET.can_autostart)}</div>
+    <div class="set"><div class="what">Keep ${esc(S.name)} living when the window is closed<small>${desk() ? `Closing hides the window to the tray (by the clock) so ${esc(S.name)} keeps living. Quit from the tray icon or this menu.` : 'Only in the desktop app.'}</small></div>${sw('s-tray', SET.tray, !desk())}</div>`;
+  menuBox.innerHTML = `<h2>Settings</h2><div class="sub">Changes save straight away.</div>
+    <div class="tabs">${tabs.map(([k,l])=>`<button class="${k===setTab?'on':''}" onclick="setTab='${k}';drawMenu()">${l}</button>`).join('')}</div>${body}${back}`;
+  const on = (id, f) => { const el = document.getElementById(id); if (el && !el.classList.contains('off-limits')) el.onclick = f; };
+  on('s-fs', () => setPref({fullscreen: !SET.fullscreen}));
+  on('s-wx', () => setPref({weather: !SET.weather}));
+  on('s-auto', () => setPref({start_with_windows: !SET.start_with_windows}));
+  on('s-tray', () => setPref({tray: !SET.tray}));
+  const sel = (id, key) => { const el = document.getElementById(id); if (el) el.onchange = () => setPref({[key]: el.value}); };
+  sel('s-win', 'window'); sel('s-q', 'quality');
+  const btn = (id, f) => { const el = document.getElementById(id); if (el) el.onclick = f; };
+  btn('s-names', () => setPref({creature_name: document.getElementById('s-cn').value, owner_name: document.getElementById('s-on').value}));
+  btn('s-soulsave', async () => { await post('api/settings/soul', {text: document.getElementById('s-soul').value}); openMenu('settings'); });
+  btn('s-soulreset', async () => { await post('api/settings/soul', {text: ''}); openMenu('settings'); });
+  btn('s-change', async () => { await post('api/brain/change', {}); closeMenu(); setupDrawn=''; });
+  btn('s-ollama', async () => { await post('api/brain/ollama', {}); openMenu('settings'); });
+  btn('s-remove', async () => { const b = document.getElementById('s-remove');
+    if (b.dataset.armed) { await post('api/setup/reset', {}); closeMenu(); setupDrawn=''; }
+    else { b.dataset.armed = 1; b.textContent = 'Click again to delete'; } });
+}
+
+async function drawUpdates(back){
+  const u = window.UPD = await getJSON('api/update');
+  const c = u.check;
+  let status = '';
+  if (!SET.desktop) status = `<p>This ${esc(S.name)} runs on a server and updates itself from GitHub automatically.</p>`;
+  else if (u.ready) status = `<p class="honest">Update downloaded and checked. Restart to finish: ${esc(S.name)} saves first, and nothing of ${esc(S.name)}'s life is changed.</p>
+      <div class="row"><button class="go" onclick="desk() && desk().restart()">Restart now</button></div>`;
+  else if (u.installing) { const [d,t] = u.progress; const pct = t ? Math.round(d/t*100) : 0;
+      status = `<p>Downloading ${esc(c ? c.latest : '')}…</p><div class="bigbar"><span style="width:${pct}%"></span></div><p>${t ? `${MB(d)} of ${MB(t)}` : ''}</p>`;
+      setTimeout(() => menuView==='updates' && menuEl.classList.contains('on') && drawMenu(), 800); }
+  else if (c && c.available) status = `<p class="honest">A new version is available: <b>${esc(c.latest)}</b>${c.test_build ? ' (you are on a test build)' : ''}.</p>
+      <div class="notes">${esc(c.notes || 'No release notes.')}</div>
+      <div class="row">${c.can_install ? `<button class="go" id="u-go">Update to ${esc(c.latest)}</button>` : ''}
+      <a class="ghost" href="${esc(c.page)}" target="_blank" style="text-decoration:none">View on GitHub</a></div>
+      <p style="color:var(--dim)">The new .exe is checked against two fingerprints (the release's .sha256 file and GitHub's own record) before anything is replaced.</p>`;
+  else if (c && c.test_build) status = `<p>You're on a test build, so it won't offer to replace itself. Latest public release: ${esc(c.latest || 'none')}.</p>`;
+  else if (c) status = `<p>You're up to date${c.latest ? ` (latest release: ${esc(c.latest)})` : ''}.</p>`;
+  else status = `<p style="color:var(--dim)">Not checked yet.</p>`;
+  menuBox.innerHTML = `<h2>Updates</h2><div class="sub">You have ${esc(u.version)}</div>
+    ${SET.desktop ? `<div class="set"><div class="what">Check for updates when ${esc(S.name)} starts<small>Asks github.com/razzerspark/pip-cottage for the latest release. Nothing is installed without your click.</small></div>${sw('u-auto', u.auto)}</div>
+    <div class="row"><button class="ghost" id="u-check">Check now</button></div>` : ''}
+    ${u.error ? `<p class="honest">${esc(u.error)}</p>` : ''}${status}${back}`;
+  const a = document.getElementById('u-auto'); if (a) a.onclick = async () => { await post('api/settings', {update_check: !u.auto}); drawMenu(); };
+  const ch = document.getElementById('u-check'); if (ch) ch.onclick = async () => { ch.textContent = 'Checking…'; await getJSON('api/update?check=true'); drawMenu(); };
+  const go = document.getElementById('u-go'); if (go) go.onclick = async () => { await post('api/update/install', {}); drawMenu(); };
+}
+function quitApp(){ if (desk()) desk().quit(); }
+
 async function poll(){
-  try { S = await (await fetch('api/state')).json(); render(); renderSetup(); if (tab==='about' && !rmArmed) renderAbout(); } catch(e) {}
+  try { S = await (await fetch('api/state')).json(); render(); renderSetup();
+    if (!menuShownOnce && S.about && S.about.desktop && S.setup && !['needs_setup','downloading','starting','error'].includes(S.setup.status) && S.setup.status !== 'idle') {
+      menuShownOnce = true; window.UPD = await getJSON('api/update'); openMenu('main'); } if (tab==='about' && !rmArmed) renderAbout(); } catch(e) {}
   setTimeout(poll, 1000);
 }
 async function post(url, body){ const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}); return r.json(); }

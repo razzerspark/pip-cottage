@@ -1,10 +1,14 @@
 """Desktop launcher: runs Pip's cottage locally and shows it in its own window.
 
 Used for the Windows .exe build. Each person gets their own Pip, stored in
-%APPDATA%\\PipCottage (soul.md, settings.json and world.json live there).
+%APPDATA%\\PipCottage (soul.md, prefs.json, brain.json and world.json live there).
+Flags: --background (start hidden in the tray, used by "start with Windows"),
+       --wait-pid N (after an update: wait for the old version to finish saving first).
 """
+import json
 import os
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -24,9 +28,23 @@ DATA = data_dir()
 if sys.stdout is None or sys.stderr is None:
     sys.stdout = sys.stderr = open(DATA / "pip.log", "a", buffering=1, encoding="utf-8")
 
+
+def wait_for_old_version():
+    if "--wait-pid" not in sys.argv:
+        return
+    pid = int(sys.argv[sys.argv.index("--wait-pid") + 1])
+    if os.name == "nt":
+        import ctypes
+        h = ctypes.windll.kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if h:
+            ctypes.windll.kernel32.WaitForSingleObject(h, 30000)
+            ctypes.windll.kernel32.CloseHandle(h)
+
+
+wait_for_old_version()
 os.environ.setdefault("DATA_DIR", str(DATA))
 os.environ["PIP_DESKTOP"] = "1"
-os.environ.setdefault("UPDATE_CHECK_MINUTES", "0")  # the exe doesn't self-update from git
+os.environ.setdefault("UPDATE_CHECK_MINUTES", "0")  # the exe updates via the in-app updater, not git
 try:
     os.environ.setdefault("OWNER_NAME", os.getlogin())
 except Exception:
@@ -34,7 +52,14 @@ except Exception:
 
 import uvicorn  # noqa: E402  (env must be set before the app is imported)
 
-from app.main import app  # noqa: E402
+from app.main import app, update_state, world  # noqa: E402
+
+
+def prefs():
+    try:
+        return json.loads((DATA / "prefs.json").read_text(encoding="utf-8"))
+    except Exception:
+        return {}
 
 
 def free_port():
@@ -43,6 +68,66 @@ def free_port():
     port = s.getsockname()[1]
     s.close()
     return port
+
+
+class Desktop:
+    """Functions the page can call through window.pywebview.api."""
+
+    def __init__(self):
+        self._window = None
+        self._fs = False
+        self._quitting = False
+        self._tray = None
+
+    def set_fullscreen(self, on):
+        if self._window and bool(on) != self._fs:
+            self._window.toggle_fullscreen()
+            self._fs = bool(on)
+
+    def set_size(self, w, h):
+        if self._window:
+            self._window.resize(int(w), int(h))
+
+    def quit(self):
+        self._quitting = True
+        if self._tray:
+            self._tray.stop()
+        if self._window:
+            self._window.destroy()
+
+    def restart(self):
+        """After an update has been swapped in: start the new version, which waits for this one to exit."""
+        path = update_state.get("ready")
+        if path:
+            subprocess.Popen([path, "--wait-pid", str(os.getpid())], close_fds=True,
+                             creationflags=0x00000008 if os.name == "nt" else 0)  # DETACHED_PROCESS
+        self.quit()
+
+    # --- tray ---
+    def start_tray(self):
+        try:
+            import pystray
+            from PIL import Image, ImageDraw
+        except Exception as e:
+            print("tray unavailable:", e)
+            return
+        img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.ellipse((6, 8, 58, 60), fill=(249, 189, 67))         # Pip's golden body
+        d.ellipse((14, 20, 30, 36), fill=(255, 227, 154)); d.ellipse((34, 20, 50, 36), fill=(255, 227, 154))
+        d.ellipse((18, 24, 26, 32), fill=(56, 37, 31)); d.ellipse((38, 24, 46, 32), fill=(56, 37, 31))
+        d.polygon([(29, 36), (35, 36), (32, 42)], fill=(232, 138, 36))
+        self._tray = pystray.Icon("PipCottage", img, "Pip's cottage", menu=pystray.Menu(
+            pystray.MenuItem("Open Pip's cottage", lambda: self._window.show(), default=True),
+            pystray.MenuItem("Quit (Pip will save)", lambda: self.quit())))
+        self._tray.run_detached()
+
+    def on_closing(self):
+        """With 'keep Pip living in the tray' on, closing the window only hides it."""
+        if prefs().get("tray") and not self._quitting and self._tray:
+            self._window.hide()
+            return False
+        return True
 
 
 def main():
@@ -56,9 +141,19 @@ def main():
         time.sleep(0.1)
     url = f"http://127.0.0.1:{port}/"
     print("Pip's cottage running at", url, flush=True)
+    p = prefs()
+    background = "--background" in sys.argv
     try:
         import webview
-        webview.create_window("Pip's cottage", url, width=1180, height=760, min_size=(700, 500))
+        w, h = (int(x) for x in str(p.get("window", "1180x760")).split("x"))
+        ui = Desktop()
+        ui._window = webview.create_window("Pip's cottage", url, width=w, height=h, min_size=(800, 560),
+                                          fullscreen=bool(p.get("fullscreen")), hidden=background,
+                                          js_api=ui)
+        ui._fs = bool(p.get("fullscreen"))
+        ui._window.events.closing += ui.on_closing
+        if p.get("tray") or background:
+            ui.start_tray()
         webview.start()
     except Exception as e:
         print("couldn't open a window, using the browser instead:", e)

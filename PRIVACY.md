@@ -10,9 +10,12 @@ Plain English, no small print. If anything here is ever wrong, that's a bug: ple
 | Only if you choose a brain (once) | `huggingface.co/unsloth/...` | Download the brain model you picked |
 | Only if you tick "show the real weather" | `get.geojs.io` | Work out a rough location (about 10 km) from your internet connection |
 | Only if you tick "show the real weather", every 15 minutes | `api.open-meteo.com` | Get the weather for that rough location |
+| When the app starts, if "check for updates" is on (it is by default; switch it off in Menu → Updates) | `api.github.com/repos/razzerspark/pip-cottage` | See whether there's a newer version |
+| Only when you click **Update** | `github.com/razzerspark/pip-cottage/releases` | Download the new version |
 
 That's the complete list. There are **no accounts, no analytics, no tracking and no "phone home"**.
-The desktop app never updates itself; you download new versions yourself.
+Updates are never installed without your click, and the new .exe must match two published
+SHA256 fingerprints (the release's `.sha256` file and GitHub's own record) or it's thrown away.
 
 ## Your conversations
 Pip's brain runs **on your own computer** (or on your own Ollama). What you say to Pip is never
@@ -20,9 +23,12 @@ sent to Anthropic, the developer, or anyone else.
 
 ## What it stores, and where
 - `%APPDATA%\PipCottage`: Pip's life (`world.json`: memories, diary, chats), personality
-  (`soul.md`), and your choices (`brain.json`, `settings.json`).
+  (`soul.md`), and your choices (`prefs.json`, `brain.json`, `settings.json`).
 - `%LOCALAPPDATA%\PipCottage`: the downloaded engine and brain model.
 - Your rough location is **never stored**; it's kept in memory while the app runs.
+- If you turn on **Start with Windows**, one entry named `PipCottage` is added to your user's
+  startup list (`HKCU\...\CurrentVersion\Run`). Turning the setting off removes it; you can also
+  see it in Task Manager → Startup apps.
 
 To remove everything, delete those two folders. The About tab also has a button that deletes the
 downloaded brain.
