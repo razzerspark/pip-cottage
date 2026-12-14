@@ -126,6 +126,22 @@ class Mailbox:
     def history_with(self, cid, n=3):
         return [l for l in self.d["letters"] if l["from"] == cid or (l["from"] == "pip" and l.get("to") == cid)][-n:]
 
+    def people(self):
+        """Who's who in Pip's life, for his own head: everyone he knows, plus the gist of their latest letter."""
+        lines = []
+        for c in self.d["cast"]:
+            line = f"- {c['name']}: {c['who']}"
+            if c.get("where"):
+                line += f" (Where: {c['where']}.)"
+            if c.get("details"):
+                line += f" {c['details']}"
+            last = next((l for l in reversed(self.d["letters"]) if l["from"] == c["id"]), None)
+            if last:
+                gist = " ".join(last["body"].split())[:160]
+                line += f" Their latest letter said: \"{gist}...\""
+            lines.append(line)
+        return "\n".join(lines)
+
     def public(self):
         return {"letters": list(reversed(self.d["letters"][-80:])), "cast": self.d["cast"],
                 "unread_pip": len(self.unread_for_pip()), "unread_owner": len(self.unread_for_owner())}

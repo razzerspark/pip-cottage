@@ -40,3 +40,14 @@ def test_each_pip_keeps_his_own_personality():
         assert c.post(f"/api/saves/load/{first}", json={}).json()["ok"]
         assert "dreamy" in c.get("/api/settings").json()["soul"]
         assert c.get("/api/personalities").json()["prompt"].startswith("I'm setting up Pip's Cottage")
+
+
+def test_pip_knows_who_his_friends_are():
+    """The friends list is in Pip's head, so he doesn't invent who Mr Bramble is."""
+    from app import main
+    block = main.brain.people_block() if main.brain else None
+    if block is None:
+        from app.brain import Brain
+        b = Brain(); b.people = main.mailbox.people; block = b.people_block()
+    assert "Mr Bramble" in block and "hedgehog" in block
+    assert "Grandma Owl" in block and "Never invent" in block

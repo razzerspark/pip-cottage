@@ -60,6 +60,7 @@ class Brain:
     def __init__(self):
         self.client = httpx.AsyncClient(timeout=CFG.LLM_TIMEOUT)
         self.soul = load_soul()
+        self.people = lambda: ""   # set by the app: who's who in Pip's life
         self.status = "unknown"
         self.last_error = ""
         self.model_name = CFG.LLM_MODEL
@@ -84,6 +85,7 @@ class Brain:
         return (f"You are {CFG.CREATURE_NAME}, a character in a small app. You live in your own little world "
                 f"and you are not an assistant.\n"
                 f"{self.soul}\n"
+                + self.people_block() +
                 f"{CFG.OWNER_NAME} is the person who looks after your cottage and talks to you sometimes. "
                 f"You can ask {CFG.OWNER_NAME} for things, but they may say no. "
                 f"You can chat about the books, songs and TV shows you've enjoyed (make up what they're about if you like), "
@@ -91,6 +93,18 @@ class Brain:
                 f"Stay in character and keep everything short (1-3 sentences). Don't bring up being an AI yourself, "
                 f"but if {CFG.OWNER_NAME} sincerely asks whether they are talking to an AI, be honest: you are an "
                 f"AI character, then carry on being yourself. /no_think")
+
+    def people_block(self):
+        try:
+            who = self.people()
+        except Exception:
+            who = ""
+        if not who:
+            return ""
+        return (f"THE PEOPLE IN YOUR LIFE (these are the only friends, family and neighbours you have):\n{who}\n"
+                f"Never invent other neighbours, relatives, pets or characters, and never mix these up "
+                f"(Mr Bramble is a hedgehog, not a dog). If someone mentions a person or animal who isn't on this "
+                f"list, say you don't think you know them and ask who they are.\n")
 
     async def _call(self, user, json_mode=True, max_tokens=300, history=None, system=None):
         if not CFG.LLM_ENABLED or not self.connected:

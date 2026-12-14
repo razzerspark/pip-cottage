@@ -429,6 +429,7 @@ async def life_loop():
 async def lifespan(app):
     global brain, engine
     brain = Brain()
+    brain.people = mailbox.people
     world.load()
     _s = load_prefs().get("season", "auto")
     world.season_override = None if _s == "auto" else _s
