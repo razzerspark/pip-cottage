@@ -68,7 +68,17 @@ def describe(world):
     gifts = [o for o in world.s["objects"] if o["kind"] not in ("bed", "window", "bookshelf", "tv", "radio", "desk", "food_bowl")
              and not (o["kind"] == "plant" and o["name"] == "Little fern")]
     if gifts:
+        # the room has a set number of places for each kind (as in the game); the rest are put away
+        room_for, used, shown = {"toy": 4, "plant": 4, "lamp": 3, "decoration": 4}, {}, set()
+        for o in gifts:
+            k = o["kind"] if o["kind"] in room_for else "decoration"
+            used[k] = used.get(k, 0) + 1
+            if used[k] <= room_for[k]:
+                shown.add(o["id"])
+
         def where(o):
+            if o["id"] not in shown:
+                return "the cupboard, put away (no room out)"
             return "the garden" if o["meta"].get("room") == "garden" else "the kitchen" if o["meta"].get("room") == "kitchen" else "the living room"
         made = [f"{o['name']} (in {where(o)}, you made it yourself)" for o in gifts if o["meta"].get("made_by") == "pip"]
         given = [f"{o['name']} (in {where(o)})" for o in gifts if o["meta"].get("made_by") != "pip"]
