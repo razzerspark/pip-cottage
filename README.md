@@ -1,5 +1,10 @@
 # Pip's cottage
 
+> **Made with AI, openly.** Pip is an AI character, and this app was built with
+> [Claude](https://www.anthropic.com/claude), Anthropic's AI, which wrote most of the code
+> (commits by "Claude" are exactly that). A human directs it, tests it and decides what ships.
+> Everything is open source so you can read what it does before you run it.
+
 A small creature that lives on its own in a one-room cottage, on your PC or 24/7 on a home server.
 It has needs (energy, fullness, fun, company), a routine and memories. It decides what to do
 with an LLM, keeps a diary and asks you for things. You can watch it, chat with it and approve
@@ -8,18 +13,26 @@ or deny its requests from any browser, including your phone.
 ## Run Pip on Windows (.exe)
 
 1. Download **PipCottage.exe** from the [latest release](https://github.com/razzerspark/pip-cottage/releases/latest).
-2. *(Optional, for Pip's brain)* Install [Ollama](https://ollama.com) and run `ollama pull qwen3:8b`.
-   Pip uses whichever model your Ollama has. Without Ollama, Pip still lives on simple instincts.
-3. Double-click `PipCottage.exe`. Windows may warn that it's from an unknown publisher
-   (it isn't code-signed): click **More info → Run anyway**.
+2. Double-click it. The first time, Pip shows a welcome screen that says exactly what it would
+   like to download, how big it is and where from, and **nothing is downloaded until you choose**:
+   - a brain sized for your PC (Qwen3.5 4B, 2B or 0.8B from Hugging Face, 0.5–2.7 GB), plus the
+     llama.cpp engine (about 25–40 MB from its official GitHub releases). It runs on your graphics
+     card if you have one, or on the processor if not;
+   - or **no brain**: Pip lives on simple instincts and nothing is downloaded.
+   If you already run [Ollama](https://ollama.com), Pip uses that and downloads nothing.
+3. Everything Pip downloads is checked against the SHA256 fingerprint published by its source,
+   and refused if it doesn't match.
 
-Your Pip lives in `%APPDATA%\PipCottage`:
-- `soul.md` is Pip's personality. Edit it and reopen the app.
-- `settings.json` holds optional overrides, e.g.
-  `{"CREATURE_NAME": "Bean", "LLM_MODEL": "qwen3:8b", "LLM_BASE_URL": "http://localhost:11434/v1"}`
-- `world.json` is Pip's life. Delete it to start over.
+### "Windows protected your PC"?
+The .exe isn't code-signed yet (certificates cost money), so Windows warns about any unsigned
+download. Click **More info → Run anyway** if you trust it, or check it first:
+- Each release lists the SHA256 fingerprint of `PipCottage.exe`. In PowerShell:
+  `Get-FileHash .\PipCottage.exe` and compare.
+- The .exe is built by GitHub Actions straight from this source code, and GitHub signs a record of
+  that build. Anyone can verify it with the GitHub CLI:
+  `gh attestation verify PipCottage.exe --repo razzerspark/pip-cottage`
 
-Pip only lives while the window is open. When you come back, it notices the time that passed.
+See [PRIVACY.md](PRIVACY.md) for everything the app connects to and stores.
 
 ## Running it on a server (24/7)
 

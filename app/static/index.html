@@ -51,7 +51,8 @@
   .modal p b, .modal .opt b { color:var(--text); }
   .honest { border-left:3px solid var(--acc); padding:6px 10px; background:#1f1a2b; border-radius:4px; color:var(--text) !important; }
   .opt { display:flex; gap:10px; align-items:flex-start; border:1px solid var(--line); border-radius:8px; padding:9px 10px; margin:6px 0; cursor:pointer; }
-  .opt input { margin-top:4px; }
+  .opt input { margin-top:4px; flex:none; width:16px; height:16px; padding:0; accent-color:var(--acc); }
+  .opt:has(input:checked) { border-color:var(--acc); background:#2c2540; }
   .opt small { color:var(--dim); display:block; }
   .tag { background:var(--good); color:#122; font-size:11px; border-radius:6px; padding:0 6px; margin-left:6px; }
   .modal a, .pane a { color:var(--acc); }
@@ -365,7 +366,8 @@ function renderAbout(){
     <p>${esc(S.name)} is an AI character, and this app was built with <b>Claude</b>, Anthropic's AI, which wrote most of the code.
       It's free and open source: <a href="https://github.com/razzerspark/pip-cottage" target="_blank">github.com/razzerspark/pip-cottage</a>.</p>
     <h3>${esc(S.name)}'s brain</h3>
-    <p>${brainLine}. It runs on this ${a.desktop ? 'PC' : 'server'}; conversations aren't sent anywhere else.</p>
+    <p>${b.enabled ? `${brainLine}. It runs on this ${a.desktop ? 'PC' : 'server'}; conversations aren't sent anywhere else.`
+      : `None yet: ${esc(S.name)} runs on simple instincts and can't talk.`}</p>
     <h3>What this app connects to</h3>
     <ul>
       ${a.desktop ? `<li>Only if you chose a brain: <code>github.com/ggml-org/llama.cpp</code> and <code>huggingface.co</code>, once, to download it.</li>` : ''}
