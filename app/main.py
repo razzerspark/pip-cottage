@@ -1,4 +1,5 @@
 import asyncio
+import random
 import os
 import subprocess
 import time
@@ -15,7 +16,7 @@ from .brain import Brain
 from .engine import Engine
 from . import updater, winsys
 from .config import CFG
-from . import library
+from . import library, lookup as web
 from .memory import ChatLog, Notes, Store
 from .world import GRANTABLE, World
 
@@ -27,7 +28,7 @@ notes = Notes(store)
 _summarizing = False
 brain: Brain = None  # created at startup
 PREFS_PATH = CFG.DATA_DIR / "prefs.json"
-PREF_DEFAULTS = {"creature_name": "", "owner_name": "", "fullscreen": False, "window": "1180x760",
+PREF_DEFAULTS = {"creature_name": "", "owner_name": "", "chatterbox": False, "web_lookup": False, "fullscreen": False, "window": "1180x760",
                  "quality": "medium", "update_check": True, "start_with_windows": False, "tray": False}
 update_state = {"check": None, "checked_at": 0, "installing": False, "progress": [0, 0], "error": "", "ready": ""}
 
@@ -308,8 +309,13 @@ async def chat(body: ChatIn):
     now = time.time()
     world.s["chat"].append({"t": now, "who": "owner", "text": text})
     chatlog.append("owner", text)
-    reply, want = await brain.chat(mood_line(), memory_for(text, history, now), history, text, asleep)
-    world.s["chat"].append({"t": time.time(), "who": "creature", "text": reply})
+    prefs = load_prefs()
+    reply, want = await brain.chat(mood_line(), memory_for(text, history, now), history, text, asleep,
+                                   chatty=prefs["chatterbox"], can_lookup=prefs["web_lookup"])
+    msg = {"t": time.time(), "who": "creature", "text": reply}
+    if getattr(brain, "last_lookup", None):
+        msg["lookup"] = {"id": f"{time.time():.0f}", "query": brain.last_lookup, "status": "asking"}
+    world.s["chat"].append(msg)
     world.s["chat"] = world.s["chat"][-200:]
     chatlog.append("creature", reply)
     meta = world.s["meta"]
@@ -355,6 +361,44 @@ async def maybe_remember():
         print("couldn't write notes about the chat:", repr(e))
     finally:
         _summarizing = False
+
+
+class LookupIn(BaseModel):
+    allow: bool
+
+
+@app.post("/api/lookup/{lid}")
+async def answer_lookup(lid: str, body: LookupIn):
+    """The person's answer to "can I look that up?". Nothing goes online unless allow is true."""
+    msg = next((m for m in reversed(world.s["chat"]) if m.get("lookup", {}).get("id") == lid), None)
+    if not msg or msg["lookup"]["status"] != "asking":
+        raise HTTPException(404, "no such question")
+    if not load_prefs()["web_lookup"]:
+        raise HTTPException(403, "looking things up is switched off in Settings")
+    q = msg["lookup"]["query"]
+    if not body.allow:
+        msg["lookup"]["status"] = "declined"
+        reply, sources = random.choice(["okay! no peeking.", "alright, we'll leave it a mystery.", "fair enough!"]), []
+    else:
+        msg["lookup"]["status"] = "searching"
+        world.start_chatting()
+        world.say(f'looking up "{q}"...')
+        findings, sources = await web.search(q)
+        try:
+            reply = await brain.tell_findings(q, findings, load_prefs()["chatterbox"])
+        except Exception:
+            reply = "I found some things but my head went fuzzy reading them. the links are below!" if sources \
+                else "I couldn't find anything, sorry."
+        msg["lookup"]["status"] = "done"
+        world.remember(f'looked up "{q}" online for {CFG.OWNER_NAME}')
+    out = {"t": time.time(), "who": "creature", "text": reply}
+    if sources:
+        out["sources"] = sources[:3]
+    world.s["chat"].append(out)
+    chatlog.append("creature", reply + "".join(f"\n(source: {s['url']})" for s in sources[:3]))
+    world.say(reply)
+    world.s["meta"]["unsummarized"] = world.s["meta"].get("unsummarized", 0) + 1
+    return out
 
 
 @app.post("/api/hello")
@@ -461,6 +505,8 @@ class SettingsIn(BaseModel):
     start_with_windows: bool | None = None
     tray: bool | None = None
     weather: bool | None = None
+    chatterbox: bool | None = None
+    web_lookup: bool | None = None
 
 
 @app.get("/api/settings")

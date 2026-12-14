@@ -11,6 +11,7 @@ Plain English, no small print. If anything here is ever wrong, that's a bug: ple
 | Only if you tick "show the real weather" | `get.geojs.io` | Work out a rough location (about 10 km) from your internet connection |
 | Only if you tick "show the real weather", every 15 minutes | `api.open-meteo.com` | Get the weather for that rough location |
 | When the app starts, if "check for updates" is on (it is by default; switch it off in Menu → Updates) | `api.github.com/repos/razzerspark/pip-cottage` | See whether there's a newer version |
+| Only if "Let Pip look things up online" is on **and** you click **Yes, look it up** for that search | `en.wikipedia.org`, `api.duckduckgo.com` | Search for the exact words shown to you, so Pip can answer your question |
 | Only when you click **Update** | `github.com/razzerspark/pip-cottage/releases` | Download the new version |
 
 That's the complete list. There are **no accounts, no analytics, no tracking and no "phone home"**.

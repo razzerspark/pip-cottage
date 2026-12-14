@@ -60,6 +60,9 @@
   .bigbar span { display:block; height:100%; width:0; background:var(--acc); transition:width .5s; }
   .row { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
   .ghost { background:none; border:1px solid var(--line); color:var(--text); border-radius:6px; padding:7px 12px; cursor:pointer; font:inherit; }
+  .srcs { font-size:11px; margin-top:4px; } .srcs a { color:var(--acc); }
+  .ask { align-self:flex-start; background:#2c2540; border:1px solid var(--acc); border-radius:8px; padding:8px 10px; max-width:92%; font-size:13px; }
+  .ask .btns { display:flex; gap:6px; margin-top:6px; } .ask button { border:0; border-radius:6px; padding:5px 10px; cursor:pointer; font:inherit; }
   .note { display:flex; gap:8px; justify-content:space-between; align-items:flex-start; border-bottom:1px dashed var(--line); padding:6px 0; }
   .note button { flex:none; background:none; border:0; color:var(--dim); cursor:pointer; font:inherit; }
   .note button:hover { color:var(--bad); }
@@ -89,7 +92,7 @@
 <div class="wrap">
   <div>
     <h1><span><button class="menubtn" id="openmenu" title="Menu (Esc)">☰</button><span id="title">the cottage</span></span><small id="clock"></small></h1>
-    <canvas id="c" width="576" height="384"></canvas>
+    <canvas id="c" width="1448" height="1086"></canvas>
     <div class="card status">
       <div class="doing">mood: <b id="mood">…</b> · <span id="label">…</span></div>
       <div class="bar">energy<div><span id="b-energy" style="background:#7aa7e0"></span></div></div>
@@ -135,173 +138,162 @@
 <div class="overlay" id="menu"><div class="menu" id="menubox"></div></div>
 <div class="overlay" id="setup"><div class="modal" id="setupbox"></div></div>
 <script>
-const T = 48, P = 3;               // tile size, art pixel size (16x16 art per tile)
+// ---------- the cottage (George's art) + Pip's sprites ----------
 const cv = document.getElementById('c'), g = cv.getContext('2d');
 let S = null, pos = null, lastChatLen = -1, tab = 'chat';
+const IMG_W = 1448, IMG_H = 1086;                   // cottage art size; the canvas uses the same space
+const TW = IMG_W / 12, FLOOR_Y = 420, RH = (1060 - 420) / 6;   // world grid (12x8, floor rows 2-7) -> art
+const tileX = tx => tx * TW + TW / 2;
+const footY = ty => FLOOR_Y + (ty - 2) * RH + RH * 0.78;
+const ART = {
+  tv: [466, 286, 113, 73], window: [610, 132, 112, 81], lantern: [652, 357], candle: [1268, 612],
+  record: [1352, 300], bowlFood: [256, 838],
+  bulbs: [[178,167],[245,191],[310,194],[387,177],[1047,165],[1111,189],[1175,196],[1239,189],[1303,165]],
+};
+const BUILT_IN = new Set(['bed','window','bookshelf','desk','food_bowl','tv','radio']);  // already painted in the art
+g.imageSmoothingEnabled = false;
+
+const img = src => { const i = new Image(); i.src = src; return i; };
+const ROOM = img('static/cottage.webp');
+const SPR = {};
+for (const n of ['idle','curious','delighted','thinking','reading','listening_to_music','watching_tv','sleeping',
+                 'walking_right_01','walking_right_02','walking_right_03','walking_right_04']) SPR[n] = img(`static/sprites/${n}.png`);
 
 function hash(s){ let h=0; for (const ch of s) h=(h*31+ch.charCodeAt(0))|0; return Math.abs(h); }
 function hue(s, l=60){ return `hsl(${hash(s)%360} 65% ${l}%)`; }
-function px(tx, ty, x, y, w, h, col){ g.fillStyle = col; g.fillRect(tx*T + x*P, ty*T + y*P, w*P, h*P); }
-
 function wxKind(){
   const c = S.weather ? S.weather.code : 0;
   if (c >= 95) return 'storm'; if (c >= 71 && c <= 77) return 'snow';
   if (c >= 51) return 'rain'; if (c === 45 || c === 48) return 'fog'; if (c >= 2) return 'cloud'; return 'clear';
 }
-function skyColor(hr){
-  if (hr < 5 || hr >= 21) return '#141a3a';
-  if (hr < 7) return '#c97b6b';
-  if (hr < 18) return '#8fc9ef';
-  if (hr < 20) return '#e59a5c';
-  return '#3a3466';
-}
+const isNight = () => S.time.hour >= 20 || S.time.hour < 7;
+const isDusk = () => S.time.hour >= 18 && S.time.hour < 20;
 
-function drawRoom(){
-  const {w, h, floor_top} = S.room;
-  for (let y=0; y<h; y++) for (let x=0; x<w; x++){
-    if (y < floor_top){
-      px(x,y,0,0,16,16, y===0 ? '#4f3f63' : '#5b4a72');
-      px(x,y,0,(y===0?15:0),16,1,'#463858');
-      if (y === floor_top-1) px(x,y,0,14,16,2,'#3b2f4d');
-      if ((x+y)%3===0) px(x,y,6,6,1,1,'#6a5884');
-    } else {
-      px(x,y,0,0,16,16, (y%2)? '#8a5a3b' : '#83553a');
-      px(x,y,0,15,16,1,'#6e462e');
-      px(x,y,(x*7+y*3)%16,0,1,15,'#744a31');
-    }
-  }
-  // rug
-  for (let x=4; x<8; x++) for (let y=4; y<6; y++){ px(x,y,0,0,16,16,'#7b3f52'); px(x,y,1,1,14,14,'#8e4c60'); }
+// gifted things (toys, lamps, decorations, extra plants) drawn in a 16x16 grid scaled to fit the art
+const GP = 6;
+function px(tx, ty, x, y, w, h, col){
+  g.fillStyle = col;
+  g.fillRect(tileX(tx) - 8*GP + x*GP, footY(ty) - 16*GP + y*GP, w*GP, h*GP);
 }
-
-function drawObj(o){
-  const x=o.x, y=o.y, m=o.meta||{};
+function drawGift(o){
+  const x = o.x, y = o.y;
   switch(o.kind){
-    case 'bed':
-      px(x,y,0,4,16,12,'#5a3a26'); px(x,y,1,5,14,10,'#c9524f'); px(x,y,1,5,14,3,'#efe6d8');
-      px(x,y,1,9,14,1,'#a8423f'); break;
-    case 'window': {
-      const k = wxKind();
-      let sky = skyColor(S.time.hour);
-      if (k==='rain'||k==='storm'||k==='fog') sky = S.time.night ? '#10142a' : '#7d8a99';
-      else if (k==='cloud' && !S.time.night) sky = '#a9c3d6';
-      px(x,y,1,1,14,13,'#d8c7a0'); px(x,y,2,2,12,11,sky);
-      if (k!=='clear'){ px(x,y,2,2,6,2,'#c9ced6'); px(x,y,8,3,6,2,'#b9bfc9'); }
-      const tt = Math.floor(performance.now()/120);
-      if (k==='rain'||k==='storm') for (let i=0;i<6;i++){ const rx=2+((i*5+tt)%12), ry=4+((i*3+tt*2)%9); px(x,y,rx,ry,1,2,'#9fc4ff'); }
-      if (k==='snow') for (let i=0;i<6;i++){ const rx=2+((i*5+tt)%12), ry=4+((i*3+tt)%9); px(x,y,rx,ry,1,1,'#ffffff'); }
-      if (k==='storm' && (tt%40)<2) px(x,y,2,2,12,11,'#fffbe0');
-      if (k==='fog') px(x,y,2,6,12,3,'rgba(220,220,230,.6)');
-      if (k!=='clear' && !S.time.night) { /* hide the sun/clouds-only art below */ }
-      if (S.time.night){ px(x,y,4,4,1,1,'#fff'); px(x,y,10,3,1,1,'#fff'); px(x,y,8,8,1,1,'#ddd'); px(x,y,11,9,2,2,'#f4f0c8'); }
-      else if (S.time.hour>=7 && S.time.hour<18 && k==='clear'){ px(x,y,3,4,4,2,'#fff'); px(x,y,4,3,2,1,'#fff'); px(x,y,10,7,3,1,'#f0f8ff'); }
-      px(x,y,7,2,2,11,'#d8c7a0'); px(x,y,2,7,12,1,'#d8c7a0'); px(x,y,0,13,16,2,'#bfa77c'); break; }
-    case 'bookshelf': {
-      px(x,y,1,0,14,16,'#5c3b22'); px(x,y,2,1,12,14,'#3f2817');
-      const books = (m.books||[]); let i=0;
-      for (const row of [1,8]) for (let bx=2; bx<14 && i<books.length; bx+=2, i++){
-        px(x,y,bx,row+(i%3===0?1:0),2,6-(i%3===0?1:0), hue(books[i].title, 50));
-      }
-      px(x,y,2,7,12,1,'#5c3b22'); break; }
-    case 'desk': {
-      px(x,y,0,5,16,3,'#7a5232'); px(x,y,1,8,2,8,'#5f3f26'); px(x,y,13,8,2,8,'#5f3f26');
-      px(x,y,4,3,6,3,'#f4efe2'); px(x,y,5,4,3,1, (m.drawings||[]).length? '#6a8fd0':'#ddd'); px(x,y,11,2,1,4,'#e0b040'); break; }
-    case 'food_bowl': {
-      px(x,y,3,10,10,4,'#4d7fc2'); px(x,y,4,14,8,1,'#3c679f');
-      if ((m.food||0)>0){ px(x,y,4,9,8,2,'#c98b4a'); px(x,y,6,8,3,1,'#b5773a'); } break; }
-    case 'plant': {
-      const gr = Math.min(1, (m.growth||0)/60), dry = (m.water||50) < 25, lc = dry ? '#9a9a4a' : '#4f9a52';
-      px(x,y,5,11,6,5,'#b8643a'); px(x,y,4,10,8,2,'#cf7447');
-      const hgt = 3 + Math.round(gr*7);
-      px(x,y,7,10-hgt,2,hgt,lc); px(x,y,4,9-Math.round(hgt/2),3,2,lc); px(x,y,9,8-Math.round(hgt/2),3,2,lc);
-      if (gr>0.4){ px(x,y,3,5,3,2,lc); px(x,y,10,4,3,2,lc); } break; }
-    case 'tv': {
-      const on = S.creature.action === 'watch' && S.creature.phase === 'do';
-      px(x,y,2,13,12,3,'#5a3a26'); px(x,y,3,15,2,1,'#3f2817'); px(x,y,11,15,2,1,'#3f2817');   // little cabinet
-      px(x,y,1,3,14,10,'#2b2b33'); px(x,y,2,4,12,8,on ? '#7d8796' : '#14161c');                  // set + screen
-      if (on) {
-        const t = performance.now();
-        for (let i=0;i<34;i++){ const sx = 2+Math.floor(Math.random()*12), sy = 4+Math.floor(Math.random()*8), v = 90+Math.floor(Math.random()*150);
-          px(x,y,sx,sy,1,1,`rgb(${v},${v},${v+12})`); }
-        const band = 4 + Math.floor((t/90) % 8); px(x,y,2,band,12,1,'rgba(230,235,255,.55)');     // rolling band
-        if (Math.random() < .03) px(x,y,2,4,12,8,'rgba(255,255,255,.35)');                       // flicker
-        g.fillStyle = 'rgba(150,180,255,.10)'; g.beginPath(); g.ellipse(x*T+T/2, (y+1.6)*T, T*1.4, T*.7, 0, 0, 7); g.fill();
-      } else { px(x,y,3,5,2,1,'#2c3240'); }
-      px(x,y,12,12,1,1,on ? '#7bc47f' : '#553'); px(x,y,6,1,1,2,'#555'); px(x,y,9,0,1,3,'#555');  // light + aerial
-      break; }
-    case 'radio': {
-      const on = S.creature.action === 'listen' && S.creature.phase === 'do';
-      px(x,y,2,9,12,6,'#8a5a3b'); px(x,y,2,9,12,1,'#a8714b'); px(x,y,3,15,1,1,'#3f2817'); px(x,y,12,15,1,1,'#3f2817');
-      px(x,y,4,7,8,3,'#1c1c22'); px(x,y,7,8,2,1, on && Math.floor(performance.now()/150)%2 ? '#e0b040' : '#c9524f');  // record
-      px(x,y,12,7,1,3,'#cfcfcf');
-      if (on) { g.fillStyle = '#f2c14e'; g.font = 'bold 16px monospace';
-        const ph = (performance.now()/900) % 1;
-        g.globalAlpha = 1 - ph; g.fillText('♪', x*T+10 + Math.sin(ph*6)*6, y*T + 10 - ph*26);
-        g.globalAlpha = 1 - ((ph+.5)%1); g.fillText('♫', x*T+28 + Math.sin(ph*5)*5, y*T + 10 - ((ph+.5)%1)*26); g.globalAlpha = 1; }
-      break; }
-    case 'toy':
-      px(x,y,5,9,6,6,hue(o.name)); px(x,y,6,10,2,2,'rgba(255,255,255,.6)'); break;
+    case 'toy': px(x,y,5,9,6,6,hue(o.name)); px(x,y,6,10,2,2,'rgba(255,255,255,.6)'); break;
     case 'lamp': {
-      if (S.time.night){ g.fillStyle='rgba(255,210,120,.13)'; g.beginPath(); g.arc(x*T+T/2, y*T+T/3, T*2.2, 0, 7); g.fill(); }
-      px(x,y,7,7,2,8,'#6b6b6b'); px(x,y,5,14,6,2,'#555'); px(x,y,4,2,8,5, S.time.night? '#ffd88a':'#e8c27a'); break; }
-    default: { // decoration: a little framed thing on a stand, colour from its name
-      px(x,y,3,3,10,10,'#c9a86a'); px(x,y,4,4,8,8,hue(o.name,45)); px(x,y,6,6,4,4,hue(o.name+'x',70)); px(x,y,7,13,2,3,'#6b4a2e'); }
+      if (isNight()){ glow(tileX(x), footY(y) - 11*GP, 140, 'rgba(255,210,120,.35)'); }
+      px(x,y,7,7,2,8,'#6b6b6b'); px(x,y,5,14,6,2,'#555'); px(x,y,4,2,8,5, isNight()? '#ffd88a':'#e8c27a'); break; }
+    case 'plant': {
+      const m = o.meta || {}, gr = Math.min(1,(m.growth||0)/60), lc = (m.water||50) < 25 ? '#9a9a4a' : '#4f9a52', hgt = 3 + Math.round(gr*7);
+      px(x,y,5,11,6,5,'#b8643a'); px(x,y,4,10,8,2,'#cf7447'); px(x,y,7,10-hgt,2,hgt,lc);
+      px(x,y,4,9-Math.round(hgt/2),3,2,lc); px(x,y,9,8-Math.round(hgt/2),3,2,lc); break; }
+    default:
+      px(x,y,3,3,10,10,'#c9a86a'); px(x,y,4,4,8,8,hue(o.name,45)); px(x,y,6,6,4,4,hue(o.name+'x',70)); px(x,y,7,13,2,3,'#6b4a2e');
   }
 }
+function glow(x, y, r, col, op='lighter'){
+  g.save(); g.globalCompositeOperation = op;
+  const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(x - r, y - r, r*2, r*2); g.restore();
+}
 
-function drawCreature(t){
-  const c = S.creature;
-  if (!pos) pos = {x:c.x, y:c.y};
-  pos.x += (c.x - pos.x)*0.12; pos.y += (c.y - pos.y)*0.12;
-  const asleep = c.action==='sleep' && c.phase==='do';
-  const moving = Math.abs(c.x-pos.x)+Math.abs(c.y-pos.y) > 0.05;
-  const bob = asleep ? 0 : Math.round(Math.sin(t/(moving?90:400))*(moving?1.5:0.6));
-  const X = pos.x*T, Y = pos.y*T + (asleep ? -6 : 0) - bob*P;
-  const body = '#f2c14e', shade = '#d9a63a';
-  const R = (x,y,w,h,col)=>{ g.fillStyle=col; g.fillRect(X+x*P, Y+y*P, w*P, h*P); };
-  if (!asleep){ g.fillStyle='rgba(0,0,0,.25)'; g.fillRect(X+4*P, pos.y*T+14*P, 8*P, 1*P); }
-  R(4,6,8,8,body); R(3,7,10,6,body); R(5,5,6,1,body); R(4,13,8,1,shade); R(10,7,2,5,shade);
-  R(5,4,1,2,body); R(10,4,1,2,body); // ears
-  const blink = (Math.floor(t/150)%30)===0;
-  if (asleep || blink){ R(5,9,2,1,'#3a2a1a'); R(9,9,2,1,'#3a2a1a'); }
-  else { R(5,8,2,2,'#2a1c10'); R(9,8,2,2,'#2a1c10'); R(5,8,1,1,'#fff'); R(9,8,1,1,'#fff'); }
-  R(4,11,1,1,'#f08a7a'); R(11,11,1,1,'#f08a7a');
-  if (asleep){
-    g.fillStyle='#dfe6ff'; g.font='bold 14px monospace';
-    const k = (t/600)%3; g.globalAlpha = 1 - (k%1)*0.6;
-    g.fillText('z', X+36+k*6, Y-2-k*8); g.globalAlpha = 1;
-  }
-  if (c.phase==='ponder'){ g.fillStyle='#fff'; g.font='bold 14px monospace'; g.fillText('...', X+30, Y+6); }
-  // thought bubble (fades after 25s)
-  const age = Date.now()/1000 - (c.thought_at||0);
-  if (c.thought && age < 25 && !asleep) bubble(c.thought, X+T/2, Y, Math.min(1, (25-age)/4));
+function drawWindow(t){
+  const [x, y, w, h] = ART.window, k = wxKind();
+  if (isNight()){
+    g.fillStyle = '#141a3a'; g.fillRect(x, y, w, h);
+    g.fillStyle = '#fff'; for (const [sx, sy] of [[.2,.25],[.7,.2],[.45,.6],[.85,.7],[.1,.8]]) g.fillRect(x+sx*w, y+sy*h, 3, 3);
+    g.fillStyle = '#f4f0c8'; g.fillRect(x + w*.72, y + h*.35, 10, 10);
+  } else if (k === 'rain' || k === 'storm' || k === 'fog'){ g.fillStyle = 'rgba(110,125,145,.75)'; g.fillRect(x, y, w, h); }
+  else if (isDusk()){ g.fillStyle = 'rgba(229,140,80,.45)'; g.fillRect(x, y, w, h); }
+  const tt = t / 70;
+  if (k === 'rain' || k === 'storm'){ g.fillStyle = '#9fc4ff'; for (let i=0;i<14;i++){ g.fillRect(x + ((i*37 + tt*3) % w), y + ((i*23 + tt*9) % h), 2, 8); } }
+  if (k === 'snow'){ g.fillStyle = '#fff'; for (let i=0;i<14;i++){ g.fillRect(x + ((i*37 + tt) % w), y + ((i*23 + tt*2) % h), 3, 3); } }
+  if (k === 'storm' && (Math.floor(t/100) % 45) === 0){ g.fillStyle = 'rgba(255,251,224,.8)'; g.fillRect(x, y, w, h); }
+  // the window frame cross, redrawn so weather sits "behind" it
+  g.fillStyle = '#f3dcb0'; g.fillRect(x + w/2 - 4, y, 8, h); g.fillRect(x, y + h/2 - 3, w, 6);
+}
+
+function drawTV(t){
+  if (!(S.creature.action === 'watch' && S.creature.phase === 'do')) return;
+  const [x, y, w, h] = ART.tv, cell = 5;
+  g.fillStyle = '#6f7888'; g.fillRect(x, y, w, h);
+  for (let i = 0; i < 220; i++){ const v = 80 + Math.floor(Math.random()*170);
+    g.fillStyle = `rgb(${v},${v},${v+14})`; g.fillRect(x + Math.floor(Math.random()*w/cell)*cell, y + Math.floor(Math.random()*h/cell)*cell, cell, cell); }
+  const band = y + ((t/12) % h); g.fillStyle = 'rgba(235,240,255,.45)'; g.fillRect(x, band, w, 6);
+  if (Math.random() < .03){ g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(x, y, w, h); }
+  glow(x + w/2, y + h/2, 180, 'rgba(140,170,255,.22)');
+}
+
+function drawSpriteFor(c, t){
+  if (!pos) pos = {x: c.x, y: c.y, face: 1};
+  const dx = c.x - pos.x, dy = c.y - pos.y;
+  pos.x += dx * 0.08; pos.y += dy * 0.08;
+  if (Math.abs(dx) > 0.02) pos.face = dx > 0 ? 1 : -1;
+  const moving = Math.abs(dx) + Math.abs(dy) > 0.05;
+  const asleep = c.action === 'sleep' && c.phase === 'do';
+  const recent = Date.now()/1000 - (c.thought_at || 0);
+  let name = 'idle';
+  if (moving) name = 'walking_right_0' + (1 + Math.floor(t / 140) % 4);
+  else if (asleep) name = 'sleeping';
+  else if (c.phase === 'ponder' || c.action === 'think' || c.action === 'draw') name = 'thinking';
+  else if (c.action === 'read' && c.phase === 'do') name = 'reading';
+  else if (c.action === 'watch' && c.phase === 'do') name = 'watching_tv';
+  else if (c.action === 'listen' && c.phase === 'do') name = 'listening_to_music';
+  else if (c.action === 'play' || (recent < 4 && /!/.test(c.thought || '')) || (c.mood === 'delighted' && (t/1000 % 14) < 1.5)) name = 'delighted';
+  else if (['chat','gaze','admire','water'].includes(c.action)) name = 'curious';
+  const s = SPR[name]; if (!s || !s.complete) return null;
+  const size = 160, bob = moving ? 0 : (asleep ? Math.sin(t/900)*2 : Math.round(Math.sin(t/600)*1.5));
+  const cx = tileX(pos.x), fy = footY(pos.y);
+  g.save(); g.translate(cx, fy - size + 6 + bob);
+  if (moving && pos.face < 0){ g.scale(-1, 1); g.translate(-size/2, 0); } else g.translate(-size/2, 0);
+  if (!asleep){ g.fillStyle = 'rgba(40,20,10,.25)'; g.beginPath(); g.ellipse(size/2, size - 6, 34, 8, 0, 0, 7); g.fill(); }
+  g.drawImage(s, 0, 0, size, size);
+  g.restore();
+  if (asleep){ g.fillStyle = '#dfe6ff'; g.font = 'bold 30px monospace'; const k = (t/700) % 3;
+    g.globalAlpha = 1 - (k%1)*.6; g.fillText('z', cx + 40 + k*10, fy - size + 20 - k*14); g.globalAlpha = 1; }
+  if (c.phase === 'ponder'){ g.fillStyle = '#fff'; g.font = 'bold 30px monospace'; g.fillText('...', cx + 30, fy - size + 20); }
+  return {cx, top: fy - size + 10, asleep};
 }
 
 function bubble(text, cx, top, alpha){
-  g.save(); g.globalAlpha = alpha; g.font = '12px monospace';
-  const maxW = 220, words = text.split(' '), lines = []; let line = '';
+  g.save(); g.globalAlpha = alpha; g.font = '36px ui-monospace, Consolas, monospace';
+  const maxW = 620, words = text.split(' '), lines = []; let line = '';
   for (const w of words){ const tst = line ? line+' '+w : w; if (g.measureText(tst).width > maxW && line){ lines.push(line); line = w; } else line = tst; }
   if (line) lines.push(line);
-  const lh = 15, bw = Math.min(maxW, Math.max(...lines.map(l=>g.measureText(l).width))) + 16, bh = lines.length*lh + 10;
-  let bx = Math.max(4, Math.min(cv.width - bw - 4, cx - bw/2)), by = top - bh - 10;
-  if (by < 4) by = top + T + 6;
-  g.fillStyle = 'rgba(255,253,245,.95)'; g.strokeStyle = '#3a3150'; g.lineWidth = 2;
-  g.beginPath(); g.roundRect(bx, by, bw, bh, 8); g.fill(); g.stroke();
-  g.fillStyle = '#2a2238'; lines.forEach((l,i)=> g.fillText(l, bx+8, by+17+i*lh));
+  const shown = lines.slice(0, 4); if (lines.length > 4) shown[3] = shown[3].replace(/\s*\S*$/, '') + '…';
+  const lh = 44, bw = Math.min(maxW, Math.max(...shown.map(l=>g.measureText(l).width))) + 30, bh = shown.length*lh + 22;
+  let bx = Math.max(8, Math.min(IMG_W - bw - 8, cx - bw/2)), by = top - bh - 14;
+  if (by < 8) by = top + 150;
+  g.fillStyle = 'rgba(255,250,238,.96)'; g.strokeStyle = '#5a3a26'; g.lineWidth = 4;
+  g.beginPath(); g.roundRect(bx, by, bw, bh, 14); g.fill(); g.stroke();
+  g.fillStyle = '#3a2618'; shown.forEach((l,i)=> g.fillText(l, bx+16, by+44+i*lh));
   g.restore();
 }
 
 function frame(t){
-  if (S){
-    g.clearRect(0,0,cv.width,cv.height);
-    drawRoom();
-    const objs = [...S.objects].sort((a,b)=>a.y-b.y);
+  if (S && ROOM.complete){
+    g.clearRect(0, 0, IMG_W, IMG_H);
+    g.drawImage(ROOM, 0, 0, IMG_W, IMG_H);
+    drawWindow(t);
+    if (S.food <= 0){ const [bx, by] = ART.bowlFood; g.fillStyle = '#5068a8'; g.beginPath(); g.ellipse(bx, by, 30, 9, 0, 0, 7); g.fill(); }
+    drawTV(t);
+    const gifts = S.objects.filter(o => !BUILT_IN.has(o.kind) && !(o.kind === 'plant' && o.name === 'Little fern'));
     const cy = S.creature.y;
-    objs.filter(o=>o.y<=cy).forEach(drawObj);
-    drawCreature(t);
-    objs.filter(o=>o.y>cy).forEach(drawObj);
-    if (S.time.night){ g.fillStyle='rgba(10,10,40,.38)'; g.fillRect(0,0,cv.width,cv.height); }
-    else if (S.time.hour>=18 || S.time.hour<8){ g.fillStyle='rgba(200,100,40,.10)'; g.fillRect(0,0,cv.width,cv.height); }
+    gifts.filter(o => o.y <= cy).forEach(drawGift);
+    const pip = drawSpriteFor(S.creature, t);
+    gifts.filter(o => o.y > cy).forEach(drawGift);
+    if (S.creature.action === 'listen' && S.creature.phase === 'do'){
+      const [rx, ry] = ART.record, ph = (t/900) % 1; g.fillStyle = '#f2c14e'; g.font = 'bold 38px monospace';
+      g.globalAlpha = 1 - ph; g.fillText('♪', rx - 20 + Math.sin(ph*6)*12, ry - ph*70);
+      g.globalAlpha = 1 - ((ph+.5)%1); g.fillText('♫', rx + 25 + Math.sin(ph*5)*10, ry - ((ph+.5)%1)*70); g.globalAlpha = 1;
+    }
+    if (isNight()){
+      g.fillStyle = 'rgba(14,10,40,.5)'; g.fillRect(0, 0, IMG_W, IMG_H);
+      const fl = 1 + Math.sin(t/180) * .06 + Math.sin(t/97) * .04;
+      for (const [bx, by] of ART.bulbs) glow(bx, by, 46 * fl, 'rgba(255,214,130,.55)');
+      glow(...ART.lantern, 150 * fl, 'rgba(255,170,80,.42)'); glow(...ART.candle, 120 * fl, 'rgba(255,190,110,.42)');
+    } else if (isDusk()){ g.fillStyle = 'rgba(200,100,40,.12)'; g.fillRect(0, 0, IMG_W, IMG_H); }
+    const c = S.creature, age = Date.now()/1000 - (c.thought_at||0);
+    if (pip && c.thought && age < 25 && !pip.asleep) bubble(c.thought, pip.cx, pip.top, Math.min(1, (25-age)/4));
   }
   requestAnimationFrame(frame);
 }
@@ -325,11 +317,18 @@ function render(){
     b.status==='error' ? `brain: can't reach ${b.model}. ${b.error}` : `brain: ${b.source && b.source.startsWith('http') ? b.model : (b.source||b.model)} · ${b.status}`;
   be.textContent += S.version ? `  ·  code: ${S.version}` : '';
 
-  if (S.chat.length + S.name !== lastChatLen){
+  const chatKey = S.chat.length + S.name + S.chat.map(m => m.lookup ? m.lookup.status : '').join('');
+  if (chatKey !== lastChatLen){
     const log = document.getElementById('chatlog');
-    log.innerHTML = S.chat.map(m=>`<div class="msg ${m.who}">${esc(m.text)}</div>`).join('') ||
+    log.innerHTML = S.chat.map(m=>`<div class="msg ${m.who}">${esc(m.text)}${
+        m.sources ? `<div class="srcs">${m.sources.map(x=>`<a href="${esc(x.url)}" target="_blank">${esc(x.title)}</a>`).join(' · ')}</div>` : ''}</div>${
+        m.lookup && m.lookup.status === 'asking' ? `<div class="ask">${esc(S.name)} would like to search the web for <b>“${esc(m.lookup.query)}”</b>
+          (Wikipedia and DuckDuckGo; only these words are sent).
+          <div class="btns"><button class="yes" onclick="lookupAnswer('${m.lookup.id}', true)">Yes, look it up</button>
+          <button class="no" onclick="lookupAnswer('${m.lookup.id}', false)">No thanks</button></div></div>`
+        : m.lookup && m.lookup.status === 'searching' ? `<div class="ask">Searching for “${esc(m.lookup.query)}”…</div>` : ''}`).join('') ||
       `<div style="color:var(--dim)">${S.name} hasn't talked to anyone yet. Say hello.</div>`;
-    log.scrollTop = log.scrollHeight; lastChatLen = S.chat.length + S.name;
+    log.scrollTop = log.scrollHeight; lastChatLen = chatKey;
   }
   const pend = S.requests.filter(r=>r.status==='pending').length, rn = document.getElementById('reqn');
   rn.style.display = pend ? '' : 'none'; rn.textContent = pend;
@@ -500,6 +499,7 @@ function drawMenu(){
     <div class="set"><div class="what">${esc(S.name)}'s name</div><input type="text" id="s-cn" value="${esc(SET.creature_name)}" maxlength="24"></div>
     <div class="set"><div class="what">What ${esc(S.name)} calls you<small>Stays on this ${SET.desktop?'PC':'server'}.</small></div><input type="text" id="s-on" value="${esc(SET.owner_name)}" maxlength="24"></div>
     <div class="row"><button class="go" id="s-names">Save names</button></div>
+    <div class="set"><div class="what">Chatterbox mode<small>On: ${esc(S.name)} gets excited and goes off on happy little tangents about its shows, books and thoughts. Off: short replies that just answer you.</small></div>${sw('s-chat', SET.chatterbox)}</div>
     <h3 style="margin:18px 0 6px">Personality (soul)</h3>
     <p style="color:var(--dim);margin:0 0 6px">This is what ${esc(S.name)} reads to know who it is. Change it however you like.</p>
     <textarea class="soul" id="s-soul">${esc(SET.soul)}</textarea>
@@ -513,6 +513,7 @@ function drawMenu(){
       ${SET.ollama && SET.brain_mode !== 'ollama' ? `<button class="ghost" id="s-ollama">Use Ollama on this PC</button>` : ''}
       ${SET.brain_mode === 'builtin' ? `<button class="ghost" id="s-remove">Delete downloaded brain</button>` : ''}</div>`
       : `<p style="color:var(--dim)">On a server, the brain is set with environment variables (see the README).</p>`}
+    <div class="set"><div class="what">Let ${esc(S.name)} look things up online<small>${esc(S.name)} asks every time, showing exactly what it wants to search. Only those words are sent, to Wikipedia and DuckDuckGo.</small></div>${sw('s-web', SET.web_lookup)}</div>
     <div class="set"><div class="what">Real weather outside the window<small>Rough location (about 10 km) from your internet connection via get.geojs.io, weather from api.open-meteo.com. Never saved or shown.</small></div>${sw('s-wx', SET.weather)}</div>`;
   }
   if (setTab === 'system') body = `
@@ -523,6 +524,8 @@ function drawMenu(){
   const on = (id, f) => { const el = document.getElementById(id); if (el && !el.classList.contains('off-limits')) el.onclick = f; };
   on('s-fs', () => setPref({fullscreen: !SET.fullscreen}));
   on('s-wx', () => setPref({weather: !SET.weather}));
+  on('s-chat', () => setPref({chatterbox: !SET.chatterbox}));
+  on('s-web', () => setPref({web_lookup: !SET.web_lookup}));
   on('s-auto', () => setPref({start_with_windows: !SET.start_with_windows}));
   on('s-tray', () => setPref({tray: !SET.tray}));
   const sel = (id, key) => { const el = document.getElementById(id); if (el) el.onchange = () => setPref({[key]: el.value}); };
@@ -578,6 +581,10 @@ async function renderMem(){
     <p style="color:var(--dim);font-size:12px;margin-top:14px">Every message is also kept in <code>${esc(d.chat_folder)}</code>.
       After each memory write, a backup is saved in <code>${esc(d.backups.folder)}</code> (${d.backups.files} backup files: the last 20 of each, plus one a day for 30 days).
       If a file is ever damaged, ${esc(S.name)} restores the newest good backup by itself.</p>`;
+}
+async function lookupAnswer(id, allow){
+  document.querySelectorAll('.ask button').forEach(b => b.disabled = true);
+  await post('api/lookup/' + id, {allow}); lastChatLen = -1;
 }
 async function forget(id){ await fetch('api/notes/' + id, {method:'DELETE'}); renderMem(); }
 // let Pip know you're here (it greets you after 20+ minutes away)

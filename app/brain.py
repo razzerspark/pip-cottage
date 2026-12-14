@@ -156,20 +156,30 @@ class Brain:
             parts.append("Bits of older conversations that came to mind:\n" + "\n".join(f"- {l}" for l in lines))
         return "\n\n".join(parts) or f"You don't know much about {CFG.OWNER_NAME} yet. Be curious!"
 
-    async def chat(self, mood_line, memory, history, text, asleep):
+    async def chat(self, mood_line, memory, history, text, asleep, chatty=False, can_lookup=False):
         """A real conversation turn: plain text, focused on what was just said."""
         sys_prompt = (
             f"{self.system()}\n\n"
             f"HOW TO TALK WITH {CFG.OWNER_NAME.upper()}:\n"
             f"- {CFG.OWNER_NAME} is your favourite person. Respond to what they actually said first: "
             f"answer their question, react to their news, notice how they seem.\n"
-            f"- Be warm and genuinely interested. Often ask them something back, or bring up something "
-            f"you remember about them when it fits naturally. Don't change the subject to yourself.\n"
-            f"- Talk like a friend: 1-4 short sentences, no lists, no narrating actions in every line "
-            f"(an occasional *flutter* is fine).\n"
+            + (f"- CHATTERBOX MODE IS ON: you're bursting with enthusiasm. After responding to what they said, "
+               f"happily go off on a little tangent: a fun fact, what happened in the show you watched, the book "
+               f"you're reading, a thought you had. 2-5 sentences, excitable and sweet.\n"
+               if chatty else
+               f"- Keep it SHORT: usually one sentence, two at most. Acknowledge exactly what they said and answer "
+               f"it. Don't bring up your books, shows, music or hobbies unless they ask. No tangents.\n")
+            + f"- Be warm and genuinely interested; sometimes ask them something back"
+            f"{' or bring up something you remember about them' if chatty else ''}. Don't change the subject to yourself.\n"
+            f"- Talk like a friend: no lists, no narrating actions in every line (an occasional *flutter* is fine).\n"
             f"- Use your memories naturally; never invent memories you don't have. If you don't remember "
             f"something, say so kindly and ask.\n"
-            f"- Only ask for something (a book, a toy, food...) if it fits the conversation. If you do, end with "
+            + (f"- You can look things up online, but only with permission. If they ask you to look something up, "
+               f"or ask a factual question you're not sure about, don't guess: say you could look it up, and end "
+               f"with a line exactly like: LOOKUP: <short search words>\n"
+               if can_lookup else
+               f"- You can't look things up online (that's switched off in Settings). If they ask, say so kindly.\n")
+            + f"- Only ask for something (a book, a toy, food...) if it fits the conversation. If you do, end with "
             f"a line exactly like: WANT: <food|book|toy|plant|lamp|decoration> | <the specific thing>\n\n"
             f"RIGHT NOW: {mood_line}" + (" You were asleep and this woke you up, so you're a bit drowsy." if asleep else "")
             + f"\n\nYOUR MEMORIES:\n{memory}")
@@ -179,7 +189,7 @@ class Brain:
         msgs.append({"role": "user", "content": text + " /no_think"})
         try:
             model = await self._model()
-            payload = {"model": model, "messages": msgs, "temperature": 0.8, "max_tokens": 900}
+            payload = {"model": model, "messages": msgs, "temperature": 0.8, "max_tokens": 900 if chatty else 400}
             base = getattr(self, "base_url", CFG.LLM_BASE_URL)
             if ":11434" in base:
                 payload["think"] = False
@@ -194,13 +204,31 @@ class Brain:
                                       "mm, I lost my thought there. what were you saying?"]), None
             return random.choice(["*happy little chirp*", "*tilts head and blinks at you*", "*hoot?*",
                                   "*fluffs up its feathers*"]), None
+        lookup = None
+        lm = re.search(r"^\s*LOOKUP:\s*(.+)$", reply, flags=re.M | re.I)
+        if lm:
+            lookup = lm.group(1).strip()[:120] if can_lookup else None
+            reply = (reply[:lm.start()] + reply[lm.end():]).strip()
         want = None
         m = re.search(r"^\s*WANT:\s*([a-z]+)\s*\|\s*(.+)$", reply, flags=re.M | re.I)
         if m:
             want = {"kind": m.group(1).lower(), "item": m.group(2).strip()[:60]}
             reply = (reply[:m.start()] + reply[m.end():]).strip()
         reply = re.sub(r"^\s*(Pip|{0}):\s*".format(re.escape(CFG.CREATURE_NAME)), "", reply).strip()
+        self.last_lookup = lookup
         return reply or "*happy hoot*", want
+
+    async def tell_findings(self, question, findings, chatty):
+        if not findings:
+            prompt = (f"You looked online for \"{question}\" but found nothing useful. Tell {CFG.OWNER_NAME} that "
+                      f"honestly in one short sentence.")
+        else:
+            prompt = (f"You just looked up \"{question}\" online for {CFG.OWNER_NAME}. Here's what you found:\n\n"
+                      + "\n\n".join(findings) +
+                      f"\n\nTell them what you found in your own words, accurately, without adding facts that aren't "
+                      f"above. Mention where it came from (e.g. 'Wikipedia says...'). "
+                      + ("Be excited about it, 2-5 sentences." if chatty else "Keep it to 1-2 sentences."))
+        return await self._call(prompt, json_mode=False, max_tokens=500)
 
     async def remember_conversation(self, lines, known):
         """After a chat goes quiet: decide what's worth remembering. Returns (facts, summary)."""
