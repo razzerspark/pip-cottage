@@ -296,7 +296,8 @@ class Brain:
             parts.append("Bits of older conversations that came to mind:\n" + "\n".join(f"- {l}" for l in lines))
         return "\n\n".join(parts) or f"You don't know much about {CFG.OWNER_NAME} yet. Be curious!"
 
-    async def chat(self, mood_line, memory, history, text, asleep, chatty=False, can_lookup=False, actions=False, doing=None):
+    async def chat(self, mood_line, memory, history, text, asleep, chatty=False, can_lookup=False, actions=False, doing=None,
+                   own_mind=False):
         """A real conversation turn: plain text, focused on what was just said."""
         sys_prompt = (
             f"{self.system()}\n\n"
@@ -318,8 +319,11 @@ class Brain:
             f"water the plant, draw, go to sleep, cook, make a coffee, sit by the campfire, watch the koi, tend the "
             f"vegetables, look at the stars, go to the garden, the kitchen or the living room), agree in a few words and end with a line exactly like: "
             f"DO: <gaze|eat|read|watch|listen|water|draw|sleep|cook|coffee|fridge|wash|dine|campfire|pond|tend|stargaze|flowers|bees|greenhouse|rake|plant|cocoa|go_garden|go_kitchen|go_living>\n"
-            f"  Always do what they ask: never refuse, even if it's raining or late.\n"
-            f"- Talk like a friend: no lists. Put titles of books, shows and songs in 'quotes', never asterisks.\n"
+            + (f"  You have a mind of your own: never flatly refuse, but don't promise it's happening this very second. "
+               f"Say yes warmly and add the DO line; if you're worn out or busy, you'll do it a little later.\n"
+               if own_mind else
+               f"  Always do what they ask: never refuse, even if it's raining or late.\n")
+            + f"- Talk like a friend: no lists. Put titles of books, shows and songs in 'quotes', never asterisks.\n"
             f"- Use your memories naturally; never invent memories you don't have. If you don't remember "
             f"something, say so kindly and ask.\n"
             + (f"- You can look things up online, but only with permission. If they ask you to look something up, "

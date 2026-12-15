@@ -424,7 +424,8 @@ class World:
         t = time.time()
         # what his brain picked while he was busy with something else
         nxt = self.s["meta"].pop("brain_next", None)
-        if nxt and t - nxt.get("t", 0) < 15 * 60 and nxt.get("act"):
+        # ...but only if it's still possible now (it may have started raining, or got late, since he thought of it)
+        if nxt and t - nxt.get("t", 0) < 15 * 60 and nxt.get("act") in {o["id"] for o in self.options()}:
             return self.start(nxt["act"], nxt.get("thought"), nxt.get("idea"))
         if allow_llm and getattr(self, "brain_on", CFG.LLM_ENABLED) and t - self.s["meta"]["last_llm_decide"] > getattr(self, "decide_every", CFG.LLM_DECIDE_EVERY):
             # his brain mulls over what to do next while he gets on with something now, so he never just
@@ -502,6 +503,8 @@ class World:
         o = self.obj(oid) if oid else None
         if ACTIONS[a]["kinds"] and not o:
             a, o = "wander", None
+        if a == "wander" and opt_id.partition(":")[0] != "wander":
+            thought = idea = None   # he couldn't do what he meant to, so he doesn't say he's doing it
         here = self.c.get("room", "living")
         if room in ROOMS and a in ("visit", "eat"):
             pass  # asked for a particular room

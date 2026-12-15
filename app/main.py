@@ -1236,6 +1236,20 @@ def on_finish(a, detail):
                    title=detail.get("title"), name=detail.get("name"))
 
 
+CANT_NOW = ["oh, actually I can't do that just now. sorry!", "hm, turns out I can't do that right now."]
+
+
+def do_brain_action(do, reply):
+    """The brain said yes to something (a DO: line). The world checks it first, and only then does Pip's
+    reply stand: never 'on my way!' for something that isn't happening."""
+    r = world.command(f"visit:{do[3:]}" if do.startswith("go_") else do)
+    if r is None:                # not something he can do here (unknown, or nothing to do it with)
+        return random.choice(CANT_NOW)
+    if world.last_deferred:      # a mind of his own: it's on his later list, and he says so honestly
+        return world.last_deferred
+    return reply
+
+
 def consent(a, act):
     """'A mind of his own' (a setting, off by default): sometimes he'd rather do it a bit later, and says why.
     Whatever he puts off, he does later by himself. Eating and sleeping are never put off."""
@@ -1527,9 +1541,10 @@ async def chat(body: ChatIn):
         people.save()
     prefs = load_prefs()
     t_reply = time.time()
+    own_mind = bool(prefs.get("own_mind"))
     reply, want = await brain.chat(mood_line(prefs["chatterbox"]), memory_for(text, history, now), history, text, asleep,
                                    chatty=prefs["chatterbox"], can_lookup=prefs["web_lookup"],
-                                   actions=prefs["describe_actions"], doing=doing)
+                                   actions=prefs["describe_actions"], doing=doing, own_mind=own_mind)
     # a near-copy of something he just said? ask once more for something fresh
     recent = [m["text"] for m in history if m["who"] == "creature"][-4:]
     def same(a, b):
@@ -1539,12 +1554,14 @@ async def chat(body: ChatIn):
         reply, want = await brain.chat(mood_line(prefs["chatterbox"]), memory_for(text, history, now), history,
                                        text + " (say something new, don't repeat yourself)", asleep,
                                        chatty=prefs["chatterbox"], can_lookup=prefs["web_lookup"],
-                                       actions=prefs["describe_actions"], doing=doing)
+                                       actions=prefs["describe_actions"], doing=doing, own_mind=own_mind)
     if brain.connected and brain.status == "ok":
         last_reply.update(secs=round(time.time() - t_reply, 1), t=time.time())
     do = None if asked_reply else getattr(brain, "last_do", None)
     if asked_reply and not brain.connected:
         reply = asked_reply
+    if do:  # the brain agreed to something we didn't spot: the world decides first, then his words match it
+        reply = do_brain_action(do, reply)
     msg = {"t": time.time(), "who": "creature", "text": reply}
     if getattr(brain, "last_lookup", None):
         msg["lookup"] = {"id": f"{time.time():.0f}", "query": brain.last_lookup, "status": "asking"}
@@ -1560,8 +1577,6 @@ async def chat(body: ChatIn):
     if asleep:
         n["energy"] = max(0.0, n["energy"] - 3)
     world.say(reply)
-    if do:  # the brain agreed to do something we didn't spot: he really does it
-        world.command(f"visit:{do[3:]}" if do.startswith("go_") else do)
     if want and len(world.pending()) < 4:
         r = world.add_request(want.get("kind", "decoration"), want.get("item"), reply)
         await discord(f"🐾 **{CFG.CREATURE_NAME}** has a request: *\"{r['message']}\"*\nWants: **{r['item']}**")
