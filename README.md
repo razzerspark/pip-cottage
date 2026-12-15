@@ -116,5 +116,6 @@ Brain settings can also go in `/mnt/user/appdata/pip-cottage/settings.json` (e.g
 | `app/main.py` | The life loop and the API. Saves safely, with backups, every 20 s. |
 | `app/static/index.html` | The cottage: rooms, walking, lighting, sounds, chat, menu and settings. |
 | `desktop.py` | The Windows app: window, tray, splash, built-in brain and updates. |
+| `Start Pip's Cottage.bat` | Double-click to run the game from the code on Windows (sets itself up the first time; needs Python 3.12). |
 
 The LLM never edits the world directly. It only picks from options the world offers, so it can't break things. If the brain is offline, Pip runs on simple instincts.
