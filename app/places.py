@@ -7,12 +7,14 @@ gifts, things he has made, the post) is filled in live, so what he says always m
 # Fixed furniture, as painted. Keep this in step with the room art.
 ROOMS = {
     "living": (
-        "THE LIVING ROOM: cream wallpaper with little leaf sprigs; a long wooden shelf along the back wall holding "
-        "the TV, your books, a brass lantern and a potted plant (the fern); a small bookcase; the record player in "
-        "the corner; a framed painting of hills at sunset; a bunch of dried lavender; one small window high up; "
-        "fairy lights; a big pink rug in the middle where you curl up to sleep; your food bowl on the floor; a "
-        "little side table with a candle and your heart mug, where you sit to draw; a pile of books. The front "
-        "door to the garden is at the bottom, and the kitchen door is on the right."
+        "THE LIVING ROOM: purple leaf-pattern wallpaper above dark wooden panelling, like the kitchen; fairy lights "
+        "along the top of the wall; a hanging plant in the corner; a framed painting of hills at sunset; a bunch of "
+        "dried lavender; a low TV cabinet with a lace doily, the TV, a few books and a brass lantern; a big window "
+        "with a view of trees; the fern on a little plant stand; a bookshelf with a trailing plant on top; the record "
+        "player on a cabinet in the corner; a big pink rug in the middle with your round floor cushion on it, where "
+        "you curl up to sleep; your food bowl on the floor; a little round side table with a candle and your heart "
+        "mug, where you sit to draw, with a pile of books beside it. The round front door to the garden is at the "
+        "bottom, and the open doorway to the kitchen is on the right."
     ),
     "kitchen": (
         "THE KITCHEN: a fridge covered in notes, the sink, wooden cupboards and shelves of jars and plates, the "
@@ -41,7 +43,7 @@ VEG = {0: "the vegetable beds are empty for winter", 1: "the vegetable beds are 
        4: "the vegetables are ripe and ready to pick"}
 
 # old save files still call these "Bed" and "Desk"; the art has a rug and a side table
-DISPLAY = {"bed": "your sleeping spot on the rug", "desk": "the side table where you draw"}
+DISPLAY = {"bed": "your floor cushion on the rug", "desk": "the side table where you draw"}
 
 
 def thing_name(o):
@@ -49,8 +51,9 @@ def thing_name(o):
 
 
 SHORT = {
-    "living": "LIVING ROOM: shelf with TV, books, lantern and the fern; bookcase; record player; window; pink rug (you sleep "
-              "there); food bowl; side table where you draw and make things; front door to the garden, kitchen door on the right.",
+    "living": "LIVING ROOM: TV cabinet with books and a lantern; big window; the fern on its stand; bookshelf; record "
+              "player; pink rug with your floor cushion (you sleep there); food bowl; side table where you draw and make "
+              "things; front door to the garden, kitchen doorway on the right.",
     "kitchen": "KITCHEN: fridge, sink, stove, coffee machine, jars, family photo, table with two chairs.",
     "garden": "GARDEN: big tree, woodshed, campfire, koi pond with a dock, greenhouse, vegetable beds, sunflowers, beehive, "
               "flowers, mailbox, gate; Mr Bramble lives next door.",
