@@ -804,13 +804,13 @@ class World:
             self.signals.append(("diary", key))
 
     # ---------- views ----------
-    def context(self):
-        """Plain-text situation report for the brain."""
+    def context(self, compact=False):
+        """Plain-text situation report for the brain (compact: the same, shortened, for small brains' windows)."""
         d = now_local()
         n = self.c["needs"]
         words = lambda v: "very low" if v < 15 else "low" if v < 35 else "okay" if v < 65 else "high"
         mems = "\n".join(f"- {time.strftime('%a %H:%M', time.localtime(m['t']))}: {m['text']}"
-                         for m in self.s["memories"][-12:])
+                         for m in self.s["memories"][-(6 if compact else 12):])
         pend = ", ".join(r["item"] for r in self.pending()) or "none"
         act = self.c["action"]
         doing = ACTIONS[act["type"]]["label"] if act and act["phase"] == "do" else "nothing in particular"
@@ -819,10 +819,10 @@ class World:
         here = ROOM_NAMES[self.c.get("room", "living")]
         return (f"It is {d.strftime('%A %d %B, %H:%M')} ({'night' if self.is_night() else 'day'}). {SEASON_FEEL[self.season()[0]]}{wx}\n"
                 f"You're in the {here}.\n"
-                f"YOUR HOME:\n{places.describe(self)}\n"
+                f"YOUR HOME:\n{places.describe(self, compact)}\n"
                 f"Energy {words(n['energy'])}, fullness {words(n['hunger'])}, fun {words(n['fun'])}, "
                 f"company {words(n['social'])}. Mood: {self.mood()}. Currently: {doing}.\n"
-                + (self.extra_context() if self.extra_context else "") +
+                + ((self.extra_context(compact) if compact else self.extra_context()) if self.extra_context else "") +
                 f"Things you've asked {CFG.OWNER_NAME} for that are still pending: {pend}.\n"
                 f"Recent memories:\n{mems}")
 

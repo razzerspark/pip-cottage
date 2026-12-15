@@ -121,6 +121,16 @@ class Brain:
                 f"but if {CFG.OWNER_NAME} sincerely asks whether they are talking to an AI, be honest: you are an "
                 f"AI character, then carry on being yourself. /no_think")
 
+    def _surroundings(self):
+        """His whole situation, shortened when it's grown big so the prompt always fits a small brain's window."""
+        full = self.surroundings()
+        if len(full) <= 6500:
+            return full
+        try:
+            return self.surroundings(compact=True)
+        except TypeError:
+            return full[:6500]
+
     def people_block(self):
         try:
             who = self.people()
@@ -168,7 +178,7 @@ class Brain:
             if ":11434" in base:     # Ollama: only vision models accept images
                 root = base.rstrip("/").removesuffix("/v1")
                 r = await self.client.post(root + "/api/chat", json={
-                    "model": model, "stream": False, "format": "json", "think": False,
+                    "model": model, "stream": False, "format": "json", "think": False, "options": {"num_ctx": 8192},
                     "messages": [{"role": "system", "content": self.system()},
                                  {"role": "user", "content": question, "images": [b64]}]})
                 r.raise_for_status()
@@ -225,6 +235,7 @@ class Brain:
         root = base.rstrip("/").removesuffix("/v1")
         body = {"model": payload["model"], "messages": payload["messages"], "stream": False, "think": False,
                 "options": {"temperature": payload.get("temperature", 0.8), "num_predict": payload.get("max_tokens", 600),
+                            "num_ctx": 8192,   # Ollama's default window is small and silently cuts the START of the prompt
                             "repeat_penalty": payload.get("repeat_penalty", 1.1)}}
         if json_mode:
             body["format"] = "json"
@@ -323,7 +334,7 @@ class Brain:
             + f"- You know your home well (it's described below). Answer questions about it from that, and never "
             f"invent rooms, furniture, pets or people that aren't there. If you're unsure, say you'll have a look.\n"
             + (f"\nWHERE YOU ARE AND WHAT'S AROUND YOU (for reference: only bring it up when it's relevant or "
-               f"they ask):\n{self.surroundings()}\n\n" if self.surroundings else "")
+               f"they ask):\n{self._surroundings()}\n\n" if self.surroundings else "")
             + f"RIGHT NOW: {mood_line}" + (" You were asleep and this woke you up, so you're a bit drowsy." if asleep else "")
             + f"\n\nYOUR MEMORIES:\n{memory}")
         msgs = [{"role": "system", "content": sys_prompt}]

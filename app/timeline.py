@@ -30,6 +30,10 @@ class Timeline:
         """Something worth posting about happened (a letter, a harvest...)."""
         self.d["events"] = (self.d["events"] + [{"t": time.time(), "what": what, "detail": detail}])[-10:]
 
+    def room_for_post(self, now=None):
+        """Extra posts (a dream, a drawing, a tune...) keep to the same pace as his usual ones: one per 20 minutes."""
+        return (now or time.time()) - self.d["last_post"] >= 20 * 60
+
     def due(self, now):
         # at most one post every 20 minutes, and not like clockwork
         return now - self.d["last_post"] >= 20 * 60 and now >= self.d.get("next_try", 0)

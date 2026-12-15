@@ -136,3 +136,15 @@ def test_catch_up_happens_after_a_long_time_closed():
     with TestClient(app) as c:
         away = c.get("/api/state").json()["away"]
         assert away and away["days"] == 3.0
+
+
+def test_a_long_life_still_fits_a_small_brains_window():
+    """A Pip with lots going on gets a shortened (not cut-off) picture of his life in chat."""
+    from app import main
+    with TestClient(app):
+        for k in range(40):
+            main.inner.keep(f"a lovely moment number {k} with a long description of what happened that day", "sentimental", 60)
+        full, compact = main.world.context(), main.world.context(compact=True)
+        assert len(compact) < len(full) * 0.8
+        assert "KITCHEN" in compact and "GARDEN" in compact         # still knows his whole home
+        assert len(main.brain._surroundings()) <= max(6500, len(compact))

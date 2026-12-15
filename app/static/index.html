@@ -587,11 +587,6 @@ function drawGift(o, gx, gy){
       px(x,y,3,3,10,10,'#c9a86a'); px(x,y,4,4,8,8,hue(o.name,45)); px(x,y,6,6,4,4,hue(o.name+'x',70)); px(x,y,7,13,2,3,'#6b4a2e');
   }
 }
-function glow(x, y, r, col, op='lighter'){
-  g.save(); g.globalCompositeOperation = op;
-  const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = gr; g.fillRect(x - r, y - r, r*2, r*2); g.restore();
-}
 
 function drawWindow(t){
   const [x, y, w, h] = ART.window, k = wxKind();

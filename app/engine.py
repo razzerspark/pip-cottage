@@ -249,7 +249,7 @@ class Engine:
         model = self.model_dir / MODELS[tier]["file"]
         self.status, self.progress = "starting", {"step": "Waking Pip up", "done": 0, "total": 0}
         port = _free_port()
-        args = [str(exe), "-m", str(model), "--host", "127.0.0.1", "--port", str(port), "-c", "4096",
+        args = [str(exe), "-m", str(model), "--host", "127.0.0.1", "--port", str(port), "-c", "8192",
                 "--jinja", "--reasoning-budget", "0", "-ngl", "99" if flavor == "vulkan" else "0"]
         log = open(self.root / "engine.log", "a", encoding="utf-8")
         self.proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, creationflags=NO_WINDOW,

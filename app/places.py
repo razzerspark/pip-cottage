@@ -48,10 +48,20 @@ def thing_name(o):
     return DISPLAY.get(o["kind"], o["name"])
 
 
-def describe(world):
+SHORT = {
+    "living": "LIVING ROOM: shelf with TV, books, lantern and the fern; bookcase; record player; window; pink rug (you sleep "
+              "there); food bowl; side table where you draw and make things; front door to the garden, kitchen door on the right.",
+    "kitchen": "KITCHEN: fridge, sink, stove, coffee machine, jars, family photo, table with two chairs.",
+    "garden": "GARDEN: big tree, woodshed, campfire, koi pond with a dock, greenhouse, vegetable beds, sunflowers, beehive, "
+              "flowers, mailbox, gate; Mr Bramble lives next door.",
+}
+
+
+def describe(world, compact=False):
     """The whole home, as it is right now."""
     season = world.season()[0]
-    lines = [ROOMS["living"], ROOMS["kitchen"], ROOMS["garden"],
+    rooms = SHORT if compact else ROOMS
+    lines = [rooms["living"], rooms["kitchen"], rooms["garden"],
              f"Right now in the garden: {SEASON_GARDEN[season]} {VEG[world.veg_stage()].capitalize()}."]
     extras = []
     for o in world.s["objects"]:

@@ -112,8 +112,8 @@ class Hobbies:
         self.save()
 
     # ---------- what goes in his head ----------
-    def block(self):
-        tops = self.top()
+    def block(self, compact=False):
+        tops = self.top(2 if compact else 4)
         if not tops:
             return ""
         out = ["YOUR HOBBIES AND WHAT YOU'VE LEARNED (you really did look these up):"]
@@ -129,7 +129,7 @@ class Hobbies:
                          f"{len(i['days'])} days so far, {done} of {len(i['plan'])} things on your learning list done"
                          f"{', next: ' + self.next_question(i) if self.next_question(i) else ''}. You're sticking with it.")
             out.append(f"- You're {keen} {i['topic']}{why}.{state}")
-            for n in i["notes"][-3:]:
+            for n in i["notes"][-(1 if compact else 3):]:
                 src = f" [from {n['source']}]" if n["how"] == "web" and n["source"] else " [from memory, not checked]"
                 out.append(f"    · {n['fact']}{src}")
         sites = [s for s in self.d["sites"]][-3:]

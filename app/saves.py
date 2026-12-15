@@ -8,7 +8,7 @@ import shutil
 import time
 from pathlib import Path
 
-LIFE_FILES = ["world.json", "notes.json", "mail.json", "timeline.json", "soul.md", "hobbies.json", "calendar.json", "showcase.json", "scrapbook.json"]   # each Pip keeps his own personality
+LIFE_FILES = ["world.json", "notes.json", "mail.json", "timeline.json", "soul.md", "hobbies.json", "calendar.json", "showcase.json", "scrapbook.json", "inner.json"]   # each Pip keeps his own personality
 LIFE_DIRS = ["chats", "timeline_photos", "backups", "things", "sites", "drawings", "Pip's Things", "scrapbook"]   # each Pip keeps his own backups
 
 

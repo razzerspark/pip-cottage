@@ -295,15 +295,15 @@ class InnerLife:
         return True
 
     # ---------- what goes in his head ----------
-    def block(self):
+    def block(self, compact=False):
         out = []
-        top = self.feelings()
+        top = self.feelings(2 if compact else 3)
         if top:
             why = "; ".join(f"{WORDS[k]} ({self.d['why'].get(k, '')})" for k, _ in top)
             out.append(f"HOW YOU FEEL INSIDE (separate from hunger or tiredness; let it gently colour how you talk and "
                        f"what you do): {why}. However you feel, never guilt-trip anyone or ask them to stay or come back "
                        f"more; if you're lonely, you write letters, play music or potter about.")
-        ms = sorted(self.d["milestones"], key=lambda m: -m["weight"])[:6]
+        ms = sorted(self.d["milestones"], key=lambda m: -m["weight"])[:3 if compact else 6]
         if ms:
             out.append("MOMENTS THAT MATTER TO YOU (real things that happened): " + "; ".join(
                 f"{m['text']} ({time.strftime('%d %b %Y', time.localtime(m['t']))})" for m in ms))

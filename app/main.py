@@ -970,6 +970,8 @@ async def maybe_share(i, q, facts):
     or a drawing of his own inspired by what he's learning."""
     r, season, room = random.random(), world.season()[0], world.c.get("room", "living")
     timeline.name = CFG.CREATURE_NAME
+    if not timeline.room_for_post():
+        return
     try:
         if r < 0.25 and load_prefs().get("hobby_web"):
             pic = await web.picture(q) or await web.picture(i["topic"])
@@ -1007,7 +1009,7 @@ async def drew(idea):
     art = crafts.on_paper(png)
     showcase.add("drawing", idea, "png", data=art, show=random.random() < 0.5)
     world.fx("sparkle")
-    if random.random() < 0.5:
+    if random.random() < 0.5 and timeline.room_for_post():
         timeline.name = CFG.CREATURE_NAME
         timeline.add_picture(f"Drew {idea} today.", world.season()[0], "living", art, kind="art")
 
@@ -1082,8 +1084,11 @@ async def do_compose():
     data = await asyncio.to_thread(music.wav, tune)
     showcase.add("tune", tune["title"], "wav", data=data, text=tune.get("about", ""))
     timeline.name = CFG.CREATURE_NAME
-    timeline.add_media(f"I wrote a tune! It's called \"{tune['title']}\"." + (f" It's about {tune['about']}." if tune.get("about") else ""),
-                       world.season()[0], "living", data, "wav", kind="tune")
+    if not timeline.room_for_post():
+        timeline_event(f"wrote a tune called {tune['title']}", tune.get("about", ""))
+    else:
+        timeline.add_media(f"I wrote a tune! It's called \"{tune['title']}\"." + (f" It's about {tune['about']}." if tune.get("about") else ""),
+                           world.season()[0], "living", data, "wav", kind="tune")
     world.remember(f"wrote my own tune on the ukulele, called \"{tune['title']}\"" + (f" ({tune['about']})" if tune.get("about") else ""))
     world.say(f"I wrote a tune! \"{tune['title']}\" ♪")
     inner.emit("tune_written", f"wrote \"{tune['title']}\"", title=tune["title"])
@@ -1205,7 +1210,7 @@ def woke_up():
     world.remember(f"woke up remembering a dream (only a dream, not real): {dream['dream']}")
     world.say("I had such a funny dream... " + dream["dream"][:110])
     r = random.random()
-    if r < 0.3:
+    if r < 0.3 and timeline.room_for_post():
         timeline.name = CFG.CREATURE_NAME
         timeline.add(f"Had a dream last night: {dream['dream'][:220]} (only a dream!)", world.season()[0], "living", want_photo=False)
     elif r < 0.5:
@@ -1251,7 +1256,7 @@ async def do_reminisce():
     world.remember(f"looked back on {m['text']} ({when}) and felt all warm")
     inner.emit("reminisced", f"remembered {m['text']}")
     world.say(random.choice([f"remember {m['text']}? ...", f"I was just thinking about {m['text']}.", f"oh, {m['text']}. lovely."]))
-    if random.random() < 0.25:
+    if random.random() < 0.25 and timeline.room_for_post():
         text = ""
         if brain.connected and brain.spare():
             try:
@@ -1305,7 +1310,7 @@ def catch_up(gap):
     world.remember(f"(a short simulated catch-up, because the app was closed for {days:.0f} days) " + "; ".join(lines))
 
 
-def life_news():
+def life_news(compact=False):
     """The post, his timeline: things in his life outside the cottage walls."""
     out = []
     n = len(mailbox.unread_for_pip())
@@ -1314,8 +1319,8 @@ def life_news():
     mine = [l for l in mailbox.d["letters"] if l["from"] != "pip" and l.get("read")][-2:]
     for l in mine:
         out.append(f"You recently read a letter from {l.get('from_name', l['from'])}.")
-    out.append(inner.block())
-    out.append(hobbies.block())
+    out.append(inner.block(compact))
+    out.append(hobbies.block(compact))
     out.append(calendar.plan_line())
     out.append(scrapbook.block(CFG.OWNER_NAME))
     skill = world.s["meta"].get("music_skill", 0)
@@ -1363,6 +1368,7 @@ async def chat(body: ChatIn):
         world.c["action"] = None
         world.just_woken = time.time()
         world.remember(f"woke up because {CFG.OWNER_NAME} was talking to me.")
+        woke_up()   # if he was dreaming, he remembers it
     if time.time() - _last_chat_event[0] > 600:   # a chat with you warms him up (counted once per conversation-ish)
         _last_chat_event[0] = time.time()
         inner.emit("owner_chat", f"chatted with {CFG.OWNER_NAME}")
@@ -1371,16 +1377,19 @@ async def chat(body: ChatIn):
     asked = intent.parse(text, CFG.CREATURE_NAME, body.view if body.view in ("living", "kitchen", "garden") else None)
     asked_reply = world.command(asked) if asked else None
     doing = doing_text(asked) if asked_reply else None
-    if asked_reply and world.last_deferred:   # a mind of his own: he'll do it later, and says so kindly
-        doing = f"{doing} later (not right now: {world.last_deferred} Say so kindly in your own words; you WILL do it after)"
     topic = None if asked else intent.learn_wish(text, CFG.CREATURE_NAME)
-    if topic is not None and world.command("research", wish=topic or None):
-        asked, doing, asked_reply = "research", f"look into {topic or 'it'} for them (you're curious now too)", "ok"
+    if topic is not None:
+        asked_reply = world.command("research", wish=topic or None)
+        if asked_reply:
+            asked, doing = "research", f"look into {topic or 'it'} for them (you're curious now too)"
     if not asked:
         wish = intent.make_wish(text, CFG.CREATURE_NAME)
-        if wish is not None and world.command("make", wish=wish or None):
-            doing = f"make {wish}" if wish else "make something of your own choosing"
-            asked_reply = 'ok'
+        if wish is not None:
+            asked_reply = world.command("make", wish=wish or None)
+            if asked_reply:
+                doing = f"make {wish}" if wish else "make something of your own choosing"
+    if asked_reply and world.last_deferred:   # a mind of his own: he'll do it later, and says so kindly
+        doing = f"{doing} later (not right now: {world.last_deferred} Say so kindly in your own words; you WILL do it after)"
     history = list(world.s["chat"])
     now = time.time()
     world.s["chat"].append({"t": now, "who": "owner", "text": text})

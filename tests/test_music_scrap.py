@@ -51,6 +51,7 @@ def test_scrapbook_and_showing_things():
         # he writes a tune: it's in Pip's Things, on his timeline, and he wants to show you
         for i in main.showcase.d["items"]:                                # (earlier tests left things to show)
             i["shown"] = True
+        main.timeline.d["last_post"] = 0                                  # (his last post was a while ago)
         asyncio.run(main.do_compose())
         s = c.get("/api/state").json()
         assert s["show"]["kind"] == "tune" and c.get(s["show"]["url"]).status_code == 200
@@ -60,3 +61,14 @@ def test_scrapbook_and_showing_things():
         assert c.post(f"/api/show/{s['show']['id']}/download").json()["url"]   # server: the browser downloads it
         assert any(i["kind"] == "tune" for i in c.get("/api/pipthings").json()["items"])
         assert "<audio" in c.get("/timeline").text
+
+
+
+def test_extra_posts_keep_his_usual_pace():
+    from app import main
+    with TestClient(app):
+        main.timeline.d["last_post"] = __import__("time").time()          # he's just posted
+        n = len(main.timeline.d["posts"])
+        asyncio.run(main.do_compose())
+        assert len(main.timeline.d["posts"]) == n                            # the tune waits for his next regular post
+        assert any("wrote a tune" in e["what"] for e in main.timeline.d["events"])
