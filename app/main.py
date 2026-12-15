@@ -329,12 +329,11 @@ async def handle_signal(kind, arg):
         return
     if kind == "decide":
         act, thought, idea = await brain.decide(world.context(), world.options())
-        if world.c["action"] and world.c["action"]["phase"] == "ponder":
+        if world.c["action"] and world.c["action"]["phase"] == "ponder":   # (older saves)
             world.c["action"] = None
-            if act:
-                world.start(act, thought, idea)
-            else:
-                world.start(world._rule_pick(), None)
+            world.start(act or world._rule_pick(), thought if act else None, idea if act else None)
+        elif act:
+            world.s["meta"]["brain_next"] = {"act": act, "thought": thought, "idea": idea, "t": time.time()}
     elif kind == "request":
         options = None
         if arg == "book":  # ask for a real title from Pip's library, not one already on the shelf

@@ -14,6 +14,7 @@ W, H = 12, 8          # room size in tiles
 FLOOR_TOP = 2         # rows 0-1 are wall
 NEEDS = ("energy", "hunger", "fun", "social")
 DECAY = {"energy": 0.30, "hunger": 0.45, "fun": 0.70, "social": 0.25}  # points per real minute
+SLEEP_GAIN = 2.5   # energy back per real minute asleep: a nap from "exhausted" to "fresh" takes about half an hour
 GRANTABLE = ("food", "book", "toy", "plant", "lamp", "decoration")
 # floor tiles covered by furniture painted into the cottage art (side table, book pile, food bowl)
 BLOCKED = {(9, 4), (10, 4), (11, 4), (1, 5), (2, 5)}
@@ -255,7 +256,7 @@ class World:
         for k in NEEDS:
             rate = DECAY[k] * (0.5 if asleep and k == "hunger" else 1)
             if k == "energy" and asleep:
-                self.c["needs"][k] = clamp(self.c["needs"][k] + 0.45 * dt / 60 * sc)
+                self.c["needs"][k] = clamp(self.c["needs"][k] + SLEEP_GAIN * dt / 60 * sc)
             elif not (asleep and k in ("fun", "social")):
                 self.c["needs"][k] = clamp(self.c["needs"][k] - rate * dt / 60 * sc)
         for p in self.objs("plant"):
@@ -420,11 +421,15 @@ class World:
             finally:
                 self.consent = consent
         t = time.time()
+        # what his brain picked while he was busy with something else
+        nxt = self.s["meta"].pop("brain_next", None)
+        if nxt and t - nxt.get("t", 0) < 15 * 60 and nxt.get("act"):
+            return self.start(nxt["act"], nxt.get("thought"), nxt.get("idea"))
         if allow_llm and getattr(self, "brain_on", CFG.LLM_ENABLED) and t - self.s["meta"]["last_llm_decide"] > getattr(self, "decide_every", CFG.LLM_DECIDE_EVERY):
+            # his brain mulls over what to do next while he gets on with something now, so he never just
+            # stands there waiting for a slow model
             self.s["meta"]["last_llm_decide"] = t
-            self.c["action"] = {"type": "think", "phase": "ponder", "since": t}
             self.signals.append(("decide", None))
-            return
         self.start(self._rule_pick(), None)
 
     def _rule_pick(self):

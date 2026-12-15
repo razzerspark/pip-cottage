@@ -62,3 +62,19 @@ def test_table_activities_follow_their_own_rules(tmp_path):
     from app.config import now_local
     if 9 <= now_local().hour < 21:
         assert "compose" in ids and "research" in ids and "website" not in ids
+
+
+def test_he_never_stands_waiting_for_his_brain_and_naps_restore_energy(tmp_path, monkeypatch):
+    from app import world as W
+    w = fresh(tmp_path)
+    w.brain_on = True
+    w.s["meta"]["last_llm_decide"] = 0
+    w.c["action"] = None
+    w._choose()
+    assert w.c["action"]["phase"] == "walk"            # straight off doing something
+    assert ("decide", None) in w.signals              # while his brain thinks about what's next
+    # a nap from exhausted gets him back on his feet in about half an hour
+    w.c["needs"]["energy"] = 10
+    w.c["action"] = {"type": "sleep", "phase": "do", "obj": None}
+    w._decay(30 * 60 / W.CFG.TIME_SCALE)
+    assert w.c["needs"]["energy"] >= 80
