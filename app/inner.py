@@ -144,6 +144,7 @@ class InnerLife:
                 del f[k]
         if needs.get("social", 50) < 25:
             f["loneliness"] = min(100, f.get("loneliness", 0) + 6 * hours)
+            self.d["why"].setdefault("loneliness", "a quiet spell with not much company")
         if min(needs.values()) > 60:
             f["contentment"] = min(100, f.get("contentment", 0) + 4 * hours)
 
@@ -273,6 +274,7 @@ class InnerLife:
                   f"Moments that mattered: {mem or 'none yet'}.\nWhat happened recently: {recent}\n\n"
                   f"It's night and you're thinking about who you're becoming. Keep everything true to your original "
                   f"personality and to what really happened; small, gradual changes only.\n"
+                  f'Write everything about yourself in the first person or as plain things (\"winter evenings\", not \"his ukulele\").\n'
                   f'Reply with JSON only: {{"humour": "<your sense of humour, one line>", "loves": ["<up to 5 things>"], '
                   f'"dislikes": ["<up to 3 small things>"], "quirks": ["<up to 3 little habits or quirks>"], '
                   f'"comforts": ["<up to 3 comforting routines>"], "dream_for_the_future": "<one line>"}}')
@@ -324,7 +326,7 @@ class InnerLife:
 
     def public(self):
         return {"feelings": [{"name": k, "word": WORDS[k], "level": round(v), "why": self.d["why"].get(k, "")}
-                             for k, v in self.feelings(6, floor=5)],
+                             for k, v in self.feelings(6, floor=10)],
                 "milestones": sorted(self.d["milestones"], key=lambda m: -m["t"])[:60],
                 "dreams": list(reversed(self.d["dreams"][-30:])), "favourites": self.favourites(3),
                 "character": self.d["character"], "away": self.d["away"],

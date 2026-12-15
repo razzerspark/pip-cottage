@@ -157,12 +157,15 @@ class World:
     # ---------- persistence ----------
     def load(self):
         self.s = self.store.read_json(self.path, None)  # restores from backup if the file is damaged
+        self.away_for = 0.0
         if self.s:
             away = time.time() - self.s["meta"]["last_tick"]
+            self.away_for = away    # main uses this for a short catch-up after a long time closed
             self.c["action"] = None
             if away > 120:
                 self._decay(min(away, 3 * 3600))
-                self.remember(f"everything went dark for a while ({int(away // 60)} minutes). strange.")
+                if away < 6 * 3600:
+                    self.remember(f"everything went dark for a while ({int(away // 60)} minutes). strange.")
             if self.path.name in self.store.restored:
                 self.remember("had a horrible muddled feeling, but my memories came back from the backup. phew.")
         else:

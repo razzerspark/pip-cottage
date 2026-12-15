@@ -505,9 +505,8 @@ async def lifespan(app):
     world.consent = consent
     inner.owner = CFG.OWNER_NAME
     world.load()
-    gap = time.time() - world.s["meta"].get("last_tick", time.time())
-    if gap > 6 * 3600 and len(world.s["memories"]) > 1:
-        catch_up(gap)
+    if world.away_for > 6 * 3600 and world.s["memories"]:
+        catch_up(world.away_for)
     _s = load_prefs().get("season", "auto")
     world.season_override = None if _s == "auto" else _s
     apply_names(load_prefs())
@@ -656,6 +655,15 @@ async def get_inner():
     d["month"] = inner.month_counts(time.strftime("%Y-%m"))
     d["owner"] = CFG.OWNER_NAME
     return d
+
+
+@app.post("/api/inner/dream_now")
+async def dream_now():
+    """For testing: a night's reflection and dream straight away, then he wakes up and tells you."""
+    inner.d["character_at"] = 0
+    await dream_night()
+    woke_up()
+    return {"dreams": len(inner.d["dreams"])}
 
 
 @app.post("/api/away/seen")
@@ -908,7 +916,11 @@ def recent_owner():
 async def do_research(topic=None):
     """A long session on his current project. He sticks with one thing until he genuinely feels he's learnt it."""
     if topic:
-        i = hobbies.find(topic) or hobbies.adopt(topic, f"{CFG.OWNER_NAME} got me interested in it", "owner")
+        i = hobbies.find(topic)
+        if not i:
+            i = hobbies.adopt(topic, f"{CFG.OWNER_NAME} got me interested in it", "owner")
+            world.remember(f"started a new project: really getting into {i['topic']}, because {CFG.OWNER_NAME} loves it")
+            inner.emit("project_started", f"got into {i['topic']}", topic=i["topic"])
         hobbies.focus(i)
     else:
         i = hobbies.current()
@@ -1190,7 +1202,7 @@ def woke_up():
     dream["told"] = True
     inner.save()
     inner.emit("dreamt", f"dreamt: {dream['dream'][:120]}")
-    world.s["memories"].append({"t": time.time(), "text": f"woke up remembering a dream (only a dream, not real): {dream['dream']}"})
+    world.remember(f"woke up remembering a dream (only a dream, not real): {dream['dream']}")
     world.say("I had such a funny dream... " + dream["dream"][:110])
     r = random.random()
     if r < 0.3:
@@ -1224,7 +1236,7 @@ async def dream_night():
         cur = hobbies.current()
         await night(inner, brain, today, cur["topic"] if cur else None)
         if await inner.write_up(brain, brain.soul, today[-600:]):
-            world.s["memories"].append({"t": time.time(), "text": "thought about who I'm becoming while I slept"})
+            world.remember("thought about who I'm becoming while I slept")
     finally:
         _dreaming[0] = False
 

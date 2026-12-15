@@ -67,9 +67,9 @@
   #p-cal h4 { margin:10px 0 4px; color:var(--acc); }
   .scrap { display:grid; grid-template-columns:1fr 1fr; gap:8px; } .spage { border:1px solid var(--line); border-radius:8px; padding:6px; font-size:12px; }
   .spage img { width:100%; border-radius:6px; display:block; margin-bottom:4px; } .spage .ghost { font-size:11px; margin-top:4px; }
-  .showcard { position:fixed; right:24px; bottom:24px; width:340px; z-index:40; background:#221d2b; border:2px solid var(--acc); border-radius:12px; padding:12px; box-shadow:0 10px 40px #0008; animation:pop .4s; }
+  .showcard { position:absolute; right:14px; bottom:14px; width:320px; line-height:1.4; font-size:14px; text-align:left; max-height:calc(100% - 70px); overflow:auto; z-index:40; background:#221d2b; border:2px solid var(--acc); border-radius:12px; padding:12px; box-shadow:0 10px 40px #0008; animation:pop .4s; }
   .showcard .sh { display:flex; justify-content:space-between; align-items:center; } .showcard .x { background:none; border:0; color:var(--dim); cursor:pointer; font-size:16px; }
-  .showcard .prev { margin:8px 0; text-align:center; } .showcard .prev img { max-width:100%; max-height:220px; image-rendering:pixelated; border-radius:6px; } .showcard audio { width:100%; }
+  .showcard .prev { margin:8px 0; text-align:center; } .showcard .prev img { max-width:100%; max-height:150px; image-rendering:pixelated; border-radius:6px; } .showcard audio { width:100%; }
   @keyframes pop { from { transform:translateY(20px) scale(.95); opacity:0 } }
   #showbtn { cursor:pointer; display:grid; place-items:center; }
   .folderbox { border:1px dashed var(--acc); border-radius:8px; padding:8px; margin-bottom:10px; } .folderbox a { color:var(--acc); }
@@ -77,7 +77,7 @@
   .feel .bar i { display:block; height:100%; background:#ff9aa8; border-radius:3px; } #p-pip h4 { margin:12px 0 6px; color:var(--acc); } #p-pip > div { font-size:13px; margin:2px 0; }
   ul.moments { padding-left:4px; list-style:none; font-size:13px; } ul.moments li { margin:3px 0; }
   .dream { border-left:3px solid #8fd3ff; padding:2px 8px; margin:6px 0; font-size:13px; }
-  .showcard.away { left:24px; right:auto; border-color:#8fd3ff; } .showcard.away ul { font-size:13px; padding-left:18px; }
+  .showcard.away { top:58px; bottom:auto; right:14px; border-color:#8fd3ff; } .showcard.away ul { font-size:13px; padding-left:18px; }
   .makeform { display:flex; gap:6px; margin-bottom:4px; } .makeform input { flex:1; }
   .req .item { color:var(--acc); }
   .req .st { font-size:12px; color:var(--dim); }
@@ -1142,7 +1142,7 @@ function render(){
         <button class="yes" onclick="decide('${r.id}',true)">give it</button><button class="no" onclick="decide('${r.id}',false)">no</button></div>`:''}
       </div>`).join('') || `<p style="color:var(--dim)">No requests yet. ${S.name} will ask when it wants something.</p>`;
   }
-  showCard(); awayCard();
+  awayCard(); showCard();
   if (tab==='pip'){ const k = ((S.memories || [])[0] || {}).t || 0; if (k !== lastPipKey){ lastPipKey = k; renderPip(); } }
   if (tab==='scrap'){ const k = (S.chat.slice(-1)[0] || {}).t; if (k !== lastScrapKey){ lastScrapKey = k; renderScrap(); } }
   if (tab==='hobbies'){ const k = ((S.memories || [])[0] || {}).t || 0; if (k !== lastHobKey){ lastHobKey = k; renderHobbies(); } }
@@ -1653,10 +1653,11 @@ async function renderScrap(){
 }
 // when he's made something new he can't wait to show you
 let showDismissed = '';
-document.body.insertAdjacentHTML('beforeend', '<div id="showcard" class="showcard" style="display:none"></div><div id="awaycard" class="showcard away" style="display:none"></div>');
+document.querySelector('.stage .game').insertAdjacentHTML('beforeend', '<div id="showcard" class="showcard" style="display:none"></div><div id="awaycard" class="showcard away" style="display:none"></div>');
 function showCard(){
   const w = S.show, el = document.getElementById('showcard');
-  if (!w || w.id === showDismissed || document.getElementById('title-screen').classList.contains('on') || menuEl.classList.contains('on')){ el.style.display = 'none'; return; }
+  const awayUp = document.getElementById('awaycard').style.display !== 'none';   // one card at a time
+  if (!w || w.id === showDismissed || awayUp || document.getElementById('title-screen').classList.contains('on') || menuEl.classList.contains('on')){ el.style.display = 'none'; return; }
   if (el.dataset.id === w.id && el.style.display !== 'none') return;
   el.dataset.id = w.id;
   const prev = w.kind === 'tune' ? `<audio controls src="${esc(w.url)}"></audio>` : w.kind === 'website' ? `<button class="go" onclick="openSite('${esc(w.url)}')">Open his website</button>`

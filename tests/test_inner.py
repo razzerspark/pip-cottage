@@ -122,3 +122,17 @@ def test_catch_up_is_small_and_labelled():
         assert "simulated" in main.world.s["memories"][-1]["text"]
         c.post("/api/away/seen")
         assert c.get("/api/state").json()["away"] is None
+
+
+def test_catch_up_happens_after_a_long_time_closed():
+    """Start-up after three days closed: the world knows how long it was away (it used to forget while loading)."""
+    import json
+    from app import main
+    main.world.save()
+    d = json.loads(main.world.path.read_text())
+    d["meta"]["last_tick"] = time.time() - 3 * 86400
+    main.world.path.write_text(json.dumps(d))
+    main.inner.d["away"] = None
+    with TestClient(app) as c:
+        away = c.get("/api/state").json()["away"]
+        assert away and away["days"] == 3.0
