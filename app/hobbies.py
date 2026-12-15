@@ -231,10 +231,14 @@ class Hobbies:
                   f'Reply with JSON only: {{"title": "<the site\'s name>", "tagline": "<one line>", "colour": "<a hex '
                   f'colour that suits it>", "emoji": "<one emoji>", "sections": [{{"heading": "...", "text": "<2-4 '
                   f'sentences>"}}], "favourite": "<your favourite fact>", "for_owner": "<one line to {owner}>"}}')
-        try:
-            d = as_dict(await brain._call(prompt, json_mode=True, max_tokens=900))
-        except Exception:
-            return None
+        d = None
+        if brain is not None and getattr(brain, "connected", False):
+            try:
+                d = as_dict(await brain._call(prompt, json_mode=True, max_tokens=900))
+            except Exception:
+                d = None
+        if not d or not d.get("sections"):
+            d = plain_plan(i)   # no brain (or a muddled reply): he still makes a simple page from his notes
         title = str(d.get("title") or f"Pip's {i['topic']} page")[:60]
         slug = _slug(i["topic"])
         page = render_site(d, i, title)
@@ -245,9 +249,41 @@ class Hobbies:
         if not site:
             site = {"slug": slug, "topic": i["topic"], "made": time.time(), "versions": 0}
             self.d["sites"].append(site)
-        site.update(title=title, updated=time.time(), versions=site["versions"] + 1)
+        site.update(title=title, updated=time.time(), versions=site["versions"] + 1, notes_at=len(i["notes"]),
+                    tagline=str(d.get("tagline") or "")[:120], emoji=str(d.get("emoji") or "🦉")[:4])
         self.save()
         return site
+
+
+def plain_plan(i):
+    """A simple page straight from what he's learnt, for when there's no brain to plan one."""
+    notes = [n["fact"] for n in i["notes"]][-12:]
+    secs = [{"heading": "Things I found out" if k == 0 else "And also...", "text": " ".join(notes[k:k + 3])}
+            for k in range(0, len(notes), 3)]
+    return {"title": f"{CFG.CREATURE_NAME}'s {i['topic']} page", "tagline": f"everything I've learnt about {i['topic']} so far",
+            "emoji": "🦉", "sections": secs, "favourite": notes[-1] if notes else ""}
+
+
+def render_home(sites):
+    """'Pip's web': his little corner of the internet, linking every website he's made."""
+    e = lambda v: html.escape(str(v or ""))
+    cards = "".join(f'<a class="card" href="{e(s["slug"])}/"><div class="em">{e(s.get("emoji") or "🦉")}</div>'
+                    f'<div><b>{e(s["title"])}</b><br><small>{e(s.get("tagline") or "about " + s["topic"])}</small><br>'
+                    f'<small class="dim">about {e(s["topic"])} · updated {time.strftime("%d %b %Y", time.localtime(s["updated"]))}'
+                    f'{" · " + str(s["versions"]) + " versions" if s["versions"] > 1 else ""}</small></div></a>'
+                    for s in sorted(sites, key=lambda s: -s["updated"]))
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{e(CFG.CREATURE_NAME)}'s web</title><style>
+body{{margin:0;font-family:Georgia,serif;background:#2b1f33;color:#f6ead6}}
+header{{text-align:center;padding:34px 16px 10px}} header h1{{margin:0;font-size:2.3em}} header p{{color:#d9c3a5;font-style:italic}}
+main{{max-width:760px;margin:0 auto;padding:10px 16px 30px;display:grid;gap:12px}}
+.card{{display:flex;gap:14px;align-items:center;background:#fbf4e6;color:#3a2a1c;border-radius:14px;padding:14px 16px;text-decoration:none;box-shadow:0 3px 0 #0004}}
+.card:hover{{transform:translateY(-2px)}} .em{{font-size:2.4em}} .dim{{color:#8a7560}}
+footer{{text-align:center;font-size:.85em;color:#b9a284;padding:20px}}
+</style></head><body><header><div style="font-size:3em">🦉🌐</div><h1>{e(CFG.CREATURE_NAME)}'s web</h1>
+<p>every website I've made about the things I love</p></header>
+<main>{cards or "<p style='text-align:center'>Nothing here yet. I make a website once I've learnt enough about something!</p>"}</main>
+<footer>Made by {e(CFG.CREATURE_NAME)}, a little owl in Pip's Cottage (an AI character). These pages only live on this computer.</footer></body></html>"""
 
 
 def render_site(d, i, title):
@@ -272,5 +308,5 @@ footer{{text-align:center;font-size:.85em;color:#8a7560;padding:24px}} a{{color:
 <div class="fav"><b>My favourite fact:</b> {e(d.get('favourite'))}</div>
 {f'<p><i>{e(d.get("for_owner"))}</i></p>' if d.get('for_owner') else ''}
 {f'<h2>Where I read about it</h2><ul>{links}</ul>' if links else '<p><small>I wrote this from what I remember, so some of it might be a bit wrong!</small></p>'}
-</main><footer>Made by {e(CFG.CREATURE_NAME)}, a little owl in Pip's Cottage (an AI character). Last updated {time.strftime('%d %B %Y')}.</footer>
+<p><a href="../">← all my websites</a></p></main><footer>Made by {e(CFG.CREATURE_NAME)}, a little owl in Pip's Cottage (an AI character). Last updated {time.strftime('%d %B %Y')}.</footer>
 </body></html>"""

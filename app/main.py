@@ -9,7 +9,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -23,6 +23,7 @@ from .timeline import Timeline, fallback_post
 from .saves import Saves
 from . import personalities, crafts
 from .hobbies import Hobbies
+from . import hobbies as hobbies_mod
 from .lifecal import LifeCalendar
 from .showcase import Showcase
 from .scrapbook import Scrapbook
@@ -743,10 +744,23 @@ async def hobbies_research(body: TopicIn):
     return {"ok": True}
 
 
+@app.get("/sites/")
+async def pip_web():
+    """His corner of the web: every website he's made, in one place."""
+    return HTMLResponse(hobbies_mod.render_home(hobbies.d["sites"]), headers={
+        "Content-Security-Policy": "sandbox allow-popups allow-popups-to-escape-sandbox; "
+                                   "default-src 'none'; style-src 'unsafe-inline'", "X-Content-Type-Options": "nosniff"})
+
+
+@app.get("/sites")
+async def pip_web_noslash():
+    return RedirectResponse("sites/")
+
+
 @app.get("/sites/{slug}/")
 async def pip_site(slug: str):
     """One of Pip's websites. Shown with scripts and everything else switched off: it can only be read."""
-    f = CFG.DATA_DIR / "sites" / slug / "index.html"
+    f = hobbies.sites / slug / "index.html"
     if not re.fullmatch(r"[a-z0-9-]{1,40}", slug) or not f.exists():
         raise HTTPException(404, "no such website")
     return FileResponse(f, media_type="text/html", headers={
@@ -888,6 +902,7 @@ async def state():
     s["away"] = a if a and not a.get("seen") else None
     w = showcase.waiting()
     s["show"] = {**w, "url": f"api/pipthings/{w['id']}"} if w else None
+    s["sites"] = {"n": len(hobbies.d["sites"]), "newest": max((x["updated"] for x in hobbies.d["sites"]), default=0)}
     s["music"]["practising"] = practise_tune() if world.c["action"] and world.c["action"]["type"] == "practise" else None
     s["about"] = {"data_dir": str(CFG.DATA_DIR), "desktop": CFG.DESKTOP,
                   "weather": (engine.prefs.get("weather", False) if engine else CFG.WEATHER != "off")}
@@ -977,7 +992,8 @@ async def do_research(topic=None):
         if await hobbies.reflect(brain, i):
             world.remember(f"I feel like I've genuinely learnt everything I wanted to about {i['topic']}, after "
                            f"{i['hours']:g} hours over {len(i['days'])} days. so proud!")
-            world.say(f"I think I really understand {i['topic']} now!")
+            world.say(f"I think I really understand {i['topic']} now! I'm going to put it all on my website.")
+            asyncio.create_task(do_website(i["topic"]))
             inner.emit("project_finished", f"finished my {i['topic']} project", topic=i["topic"])
             timeline_event(f"finished his big {i['topic']} project", f"{i['hours']:g} hours over {len(i['days'])} days")
             world.fx("magic")
@@ -1053,10 +1069,10 @@ async def drew(idea):
 
 async def do_website(topic=None):
     i = hobbies.find(topic) if topic else None
-    i = i or next((x for x in hobbies.top(6) if len(x["notes"]) >= 3), None)
+    i = i or (hobbies.find(site_topic()) if site_topic() else None) or next((x for x in hobbies.top(6) if len(x["notes"]) >= 3), None)
     if not i:
         return
-    site = await hobbies.build_site(brain, i, CFG.OWNER_NAME)
+    site = await hobbies.build_site(brain if getattr(brain, "spare", lambda: True)() else None, i, CFG.OWNER_NAME)
     if site:
         first = site["versions"] == 1
         world.remember(f"{'made a website' if first else 'worked on my website'} about {i['topic']}: \"{site['title']}\"")
@@ -1067,13 +1083,18 @@ async def do_website(topic=None):
         timeline_event(f"{'made' if first else 'updated'} his website about {i['topic']}", site["title"])
 
 
-def site_ready():
-    for i in hobbies.d["interests"]:
-        if i["keen"] >= 55 and len(i["notes"]) >= 4:
+def site_topic():
+    """A hobby with enough to say for a new website, or enough new things learnt to update one."""
+    for i in sorted(hobbies.d["interests"], key=lambda i: -i["keen"]):
+        if i["keen"] >= 48 and len(i["notes"]) >= 3:
             s = next((s for s in hobbies.d["sites"] if s["topic"] == i["topic"]), None)
-            if not s or time.time() - s["updated"] > 3 * 86400:
-                return True
-    return False
+            if not s or (len(i["notes"]) - s.get("notes_at", 0) >= 3 and time.time() - s["updated"] > 12 * 3600):
+                return i["topic"]
+    return None
+
+
+def site_ready():
+    return site_topic() is not None
 
 
 def on_remember(text):

@@ -346,8 +346,9 @@ class World:
             return 8 <= h < 23 and getattr(self, "brain_on", False) and \
                 time.time() - self.s["meta"].get("last_research", 0) > gap * 3600 / CFG.TIME_SCALE
         if a == "website":
-            return 9 <= h < 21 and getattr(self, "brain_on", False) and getattr(self, "site_ready", False) and \
-                time.time() - self.s["meta"].get("last_website", 0) > 20 * 3600 / CFG.TIME_SCALE
+            # a website once he's learnt enough about something (a simple one from his notes even without a brain)
+            return 8 <= h < 23 and getattr(self, "site_ready", False) and \
+                time.time() - self.s["meta"].get("last_website", 0) > 6 * 3600 / CFG.TIME_SCALE
         if a == "make":
             # a few times a day at most on his own; asking him works any time
             return 8 <= h < 22 and self.c["needs"]["energy"] > 30 and \
@@ -448,7 +449,7 @@ class World:
                 "reminisce": 14 + (100 - n["social"]) * 0.2,
                 "compose": 40 + (100 - n["fun"]) * 0.5,
                 "research": (50 if getattr(self, "hobby_focus", False) else 25) + (100 - n["fun"]) * 0.6,
-                "website": 30 + (100 - n["fun"]) * 0.5,
+                "website": 45 + (100 - n["fun"]) * 0.5,
                 "play": (100 - n["fun"]) * 0.9,
                 "gaze": 20 + (100 - n["social"]) * 0.3 + (25 if self.weather and self.weather["code"] >= 51 else 0),
                 "water": (70 - o["meta"].get("water", 50)) * 1.5 if o else 0,
