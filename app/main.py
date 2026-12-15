@@ -1188,8 +1188,8 @@ _last_chat_event = [0.0]
 
 def on_finish(a, detail):
     """Every activity he finishes goes into his inner life (feelings, favourites, real counts)."""
-    if a in ("chat", "think", "wander", "visit"):
-        return
+    if a in ("chat", "think", "wander", "visit", "make", "compose", "research", "website", "reminisce", "mail"):
+        return   # (these report their own, richer events when they're done)
     season = detail.get("season")
     if a == "tend" and detail.get("harvest"):
         inner.emit("harvest", "harvested the vegetables from my own garden", season=season)

@@ -151,7 +151,10 @@ class InnerLife:
     def feel(self, changes, why=""):
         f = self.d["feel"]
         for k, v in changes.items():
-            f[k] = max(0.0, min(100.0, f.get(k, 0) + v))
+            cur = f.get(k, 0)
+            if v > 0:   # feelings fill up more slowly the stronger they already are, so nothing snowballs to 100
+                v *= max(0.15, 1 - cur / 110)
+            f[k] = max(0.0, min(100.0, cur + v))
             if v > 0 and why:
                 self.d["why"][k] = why[:120]
 
@@ -184,9 +187,17 @@ class InnerLife:
             what = text
         return self.keep(what, "life_event", weight=80)
 
+    MEANINGFUL = {"letter_read", "letter_from_owner", "owner_loved", "gift", "photo_shown", "project_finished",
+                  "harvest", "tune_written", "made_thing", "website", "season_change"}
+
     def _sentimental(self, kind, text):
-        top = self.feelings(1, floor=70)
-        if text and top and kind in EVENT_FEELS and random.random() < 0.5:
+        """A meaningful moment that happened while he felt something strongly stays with him (never the same one twice)."""
+        top = self.feelings(1, floor=65)
+        if not (text and top and kind in self.MEANINGFUL and random.random() < 0.6):
+            return None
+        if any(m["text"] == text[:200] for m in self.d["milestones"]):
+            return None
+        if True:
             return self.keep(text, "sentimental", weight=40 + top[0][1] / 2, feeling=top[0][0])
         return None
 

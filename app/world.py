@@ -440,7 +440,7 @@ class World:
                 "practise": 24 + (100 - n["fun"]) * 0.4,
                 "reminisce": 14 + (100 - n["social"]) * 0.2,
                 "compose": 40 + (100 - n["fun"]) * 0.5,
-                "research": (70 if getattr(self, "hobby_focus", False) else 25) + (100 - n["fun"]) * 0.6,
+                "research": (50 if getattr(self, "hobby_focus", False) else 25) + (100 - n["fun"]) * 0.6,
                 "website": 30 + (100 - n["fun"]) * 0.5,
                 "play": (100 - n["fun"]) * 0.9,
                 "gaze": 20 + (100 - n["social"]) * 0.3 + (25 if self.weather and self.weather["code"] >= 51 else 0),
@@ -474,6 +474,10 @@ class World:
                 s += 8
             if self.weight_hook:
                 s *= self.weight_hook(a)
+            # variety: the more of his last few activities were this one, the less he fancies it again just now
+            recent = self.s["meta"].get("recent", [])
+            if a not in ("eat", "sleep", "mail"):
+                s *= 0.6 ** recent.count(a)
             if a == self.c.get("last_action"):
                 s -= 25
             s += random.uniform(0, 25)
@@ -643,6 +647,7 @@ class World:
         elif a == "stargaze":
             self.remember(f"lay in the garden and counted {random.randint(40, 300)} stars")
         self.c["last_action"] = a
+        self.s["meta"]["recent"] = (self.s["meta"].get("recent", []) + [a])[-5:]
         self.c["action"] = None
         if self.on_finish:
             try:
