@@ -51,3 +51,20 @@ def test_pip_knows_who_his_friends_are():
         b = Brain(); b.people = main.mailbox.people; block = b.people_block()
     assert "Mr Bramble" in block and "hedgehog" in block
     assert "Grandma Owl" in block and "Never invent" in block
+
+
+def test_brain_chooser_can_be_backed_out_of(tmp_path, monkeypatch):
+    """Opening 'Choose a different brain' must not stop his brain, and Back must leave it as it was."""
+    import app.main as m
+    class FakeEngine:
+        status = "ready"; choosing = False; stopped = 0
+        def stop(self): self.stopped += 1
+    fe = FakeEngine()
+    monkeypatch.setattr(m, "engine", fe)
+    from fastapi.testclient import TestClient
+    with TestClient(m.app) as c:
+        monkeypatch.setattr(m, "engine", fe)
+        assert c.post("/api/brain/change").json()["ok"]
+        assert fe.choosing and fe.status == "ready" and fe.stopped == 0
+        assert c.post("/api/brain/keep").json()["ok"]
+        assert not fe.choosing and fe.status == "ready" and fe.stopped == 0

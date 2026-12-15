@@ -148,6 +148,7 @@ class Engine:
         self.base_url = None
         self.model_name = None
         self.proc = None
+        self.choosing = False   # the brain chooser was opened from Settings: his current brain keeps running until a new one is picked
 
     def _load_prefs(self):
         try:
@@ -161,7 +162,7 @@ class Engine:
 
     def public(self):
         return {
-            "status": self.status, "error": self.error, "progress": self.progress, "hardware": self.hardware,
+            "status": self.status, "choosing": self.choosing, "error": self.error, "progress": self.progress, "hardware": self.hardware,
             "choice": self.prefs.get("tier"), "weather": self.prefs.get("weather", False),
             "models": {k: {**v, "url": model_url(v)} for k, v in MODELS.items()},
             "engine": {"build": LLAMA_CPP_BUILD, "repo": LLAMA_CPP_REPO,

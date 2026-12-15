@@ -1611,12 +1611,15 @@ async def setup(body: SetupIn):
     """First-run choice. Nothing is downloaded unless the person picked a brain here."""
     if not engine:
         raise HTTPException(400, "setup is only for the desktop app")
+    engine.choosing = False
     engine.save_prefs(weather=body.weather)
     if body.weather:
         asyncio.create_task(fetch_weather())
     else:
         world.weather = None
     if not body.tier:
+        engine.stop()
+        brain.connected = False
         engine.save_prefs(brain="instincts")
         engine.status = "instincts"
         return {"ok": True}
@@ -1625,6 +1628,8 @@ async def setup(body: SetupIn):
     if engine.status in ("downloading", "starting"):
         raise HTTPException(409, "already setting up")
     flavor = "cpu" if body.tier == "small" else "vulkan"
+    engine.stop()
+    brain.connected = False
     asyncio.create_task(engine.setup(brain, body.tier, flavor))
     return {"ok": True}
 
@@ -1795,6 +1800,7 @@ async def use_cloud(body: CloudIn):
         said = await cloud.test(base, key, body.model)
     except Exception as e:
         raise HTTPException(400, f"That didn't work: {str(e)[:200]}")
+    engine.choosing = False
     engine.stop()
     budget = max(10, min(5000, body.budget or cloud.PROVIDERS[body.provider]["budget"]))
     engine.save_prefs(brain="cloud", cloud_key=key,
@@ -1807,6 +1813,7 @@ async def use_cloud(body: CloudIn):
 async def use_ollama():
     if not engine or not await engine._ollama_models():
         raise HTTPException(400, "Ollama isn't running on this PC")
+    engine.choosing = False
     engine.stop()
     engine.save_prefs(brain="ollama")
     await engine.boot(brain)
@@ -2031,6 +2038,7 @@ async def ollama_pull(body: PullIn):
 
     async def switch():
         if engine:
+            engine.choosing = False
             engine.stop()
             engine.save_prefs(brain="ollama")
             await engine.boot(brain)
@@ -2084,12 +2092,19 @@ async def check_setup():
 
 @app.post("/api/brain/change")
 async def change_brain():
-    """Show the brain chooser again without deleting anything already downloaded."""
+    """Show the brain chooser again. Nothing is stopped or deleted: his current brain keeps
+    working until a different one is picked, and Back leaves everything as it was."""
     if not engine:
         raise HTTPException(400, "desktop app only")
-    engine.stop()
-    brain.connected = False
-    engine.status = "needs_setup"
+    engine.choosing = True
+    return {"ok": True}
+
+
+@app.post("/api/brain/keep")
+async def keep_brain():
+    """Back out of the brain chooser without changing anything."""
+    if engine:
+        engine.choosing = False
     return {"ok": True}
 
 

@@ -91,6 +91,13 @@
   .brain.err { color:var(--bad); }
   .overlay { position:fixed; inset:0; background:rgba(12,10,18,.88); display:none; align-items:center; justify-content:center; z-index:10; padding:16px; overflow-y:auto; }
   .overlay.on { display:flex; }
+  .overlay { align-items:flex-start; } .overlay > * { margin:auto; }
+  #setupbox { max-width:1180px; }
+  .setup-top { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:4px; }
+  .setup-top h2 { margin:0; }
+  .setup-top .row { margin:0; gap:6px; }
+  .setup-cols { display:grid; grid-template-columns:1fr 1fr; gap:0 16px; align-items:start; }
+  @media (max-width:860px){ .setup-cols { grid-template-columns:1fr; } }
   .modal { background:var(--panel); border:1px solid var(--line); border-radius:12px; max-width:640px; width:100%; padding:22px; }
   .modal h2 { margin:0 0 6px; font-size:20px; }
   .modal p { margin:8px 0; color:var(--dim); }
@@ -147,7 +154,7 @@
   .menubtn { background:none; border:1px solid var(--line); color:var(--text); border-radius:6px; padding:2px 9px; cursor:pointer; font:inherit; margin-right:8px; }
   #menu { z-index:20; }
   .menu { background:var(--panel); border:1px solid var(--line); border-radius:14px; width:100%; max-width:720px; padding:24px; max-height:92vh; overflow-y:auto; }
-  .menu h2 { margin:0; font-size:26px; } .menu .sub { color:var(--dim); margin:4px 0 18px; font-size:12px; }
+  .menu h2 { margin:0; font-size:26px; } .menu .msub { color:var(--dim); margin:4px 0 18px; font-size:12px; }
   .mlist { display:flex; flex-direction:column; gap:8px; max-width:320px; }
   .mlist button { text-align:left; font:inherit; font-size:16px; padding:11px 14px; border-radius:8px; border:1px solid var(--line); background:#2c2540; color:var(--text); cursor:pointer; }
   .mlist button:hover { border-color:var(--acc); }
@@ -1156,7 +1163,7 @@ const MB = b => (b/1048576).toFixed(0) + ' MB', GB = b => (b/1073741824).toFixed
 let setupDrawn = '';
 function renderSetup(){
   const st = S.setup, ov = document.getElementById('setup');
-  const show = st && ['needs_setup','downloading','starting','error'].includes(st.status);
+  const show = st && (st.choosing || ['needs_setup','downloading','starting','error'].includes(st.status));
   ov.classList.toggle('on', !!show);
   if (!show) { setupDrawn = ''; return; }
   const box = document.getElementById('setupbox');
@@ -1170,8 +1177,9 @@ function renderSetup(){
     if (html !== setupDrawn) { box.innerHTML = html; setupDrawn = html; }
     return;
   }
-  if (setupDrawn.startsWith('form')) return;  // don't wipe the person's choices while they're deciding
-  setupDrawn = 'form';
+  const formKey = 'form' + (st.choosing ? ':choosing' : '');
+  if (setupDrawn === formKey) return;  // don't wipe the person's choices while they're deciding
+  setupDrawn = formKey;
   const hw = st.hardware || {gpus:[], ram_gb:0, recommended:'small'};
   const rec = hw.recommended;
   const gpuText = hw.gpus.length ? hw.gpus.map(g => `${esc(g.name)}${g.vram_gb ? ` (${g.vram_gb} GB)` : ''}`).join(', ') : 'no separate graphics card found';
@@ -1179,7 +1187,11 @@ function renderSetup(){
     <label class="opt"><input type="radio" name="tier" value="${k}" ${k===rec?'checked':''}>
       <span><b>${esc(m.label)}</b> · ${GB(m.bytes)}${k===rec?'<span class="tag">recommended for this PC</span>':''}
       <small>For ${esc(m.for)}. From <a href="https://huggingface.co/${esc(m.repo)}" target="_blank">huggingface.co/${esc(m.repo)}</a></small></span></label>`).join('');
-  box.innerHTML = `<h2>Welcome to ${esc(S.name)}'s cottage</h2>
+  const topBtns = st.choosing
+    ? `<button class="ghost" onclick="leaveSetup()">← Back</button>`
+    : `<button class="ghost" onclick="openMenu()">☰ Menu</button>`;
+  box.innerHTML = `<div class="setup-top"><h2>${st.choosing ? `Choose ${esc(S.name)}'s brain` : `Welcome to ${esc(S.name)}'s cottage`}</h2><div class="row">${topBtns}</div></div>
+    ${st.choosing ? `<p>His current brain keeps working until you pick a different one. <b>Back</b> (or Esc) leaves everything as it was.</p>` : ''}
     <p class="honest">${esc(S.name)} is an <b>AI character</b>. This app was made with <b>Claude</b>, Anthropic's AI, which wrote most of its code.
       It's free and open source: <a href="https://github.com/razzerspark/pip-cottage" target="_blank">read every line on GitHub</a>.</p>
     <p>To think and talk, ${esc(S.name)} needs a <b>brain</b>: a small AI model that runs entirely on this PC.
@@ -1189,6 +1201,7 @@ function renderSetup(){
     <label class="opt"><input type="checkbox" id="wx">
       <span><b>Show the real weather outside ${esc(S.name)}'s window</b>
       <small>Looks up a rough location (about 10 km) from your internet connection using geojs.io, then the weather from open-meteo.com. The location is never saved or shown.</small></span></label>
+    <div class="setup-cols"><div>
     <div class="choice"><h3>1. Let ${esc(S.name)} download his own brain <span class="tag">easiest</span></h3>
     <p style="margin:0 0 4px">One click, nothing else to install. Pick a size (the tagged one suits this PC):</p>
     ${opts}
@@ -1196,13 +1209,15 @@ function renderSetup(){
       build ${esc(st.engine.build)} from <a href="https://github.com/${esc(st.engine.repo)}" target="_blank">github.com/${esc(st.engine.repo)}</a>.
       Files are saved in <code>${esc(st.folder)}</code> and every one is checked against the fingerprint its source publishes.</p></details>
     <div class="row"><button class="go" id="setupgo">Download and wake ${esc(S.name)}</button></div></div>
+    <div class="choice"><h3>4. No brain for now</h3>
+    <p style="margin:0 0 6px">${esc(S.name)} still lives his life, but can't really talk. Nothing is downloaded. You can add a brain any time in Settings.</p>
+    <div class="row"><button class="ghost" id="setupnone">Start with instincts only</button></div></div>
+    </div><div>
     <div class="choice"><h3>2. Use Ollama <span class="tag best">best replies</span></h3>
     <div id="ollama-setup" class="ollama-panel"><p>Checking for Ollama…</p></div></div>
     <div class="choice"><h3>3. A free online brain <span class="tag">for slower PCs</span></h3>
     <div id="cloud-setup"></div></div>
-    <div class="choice"><h3>4. No brain for now</h3>
-    <p style="margin:0 0 6px">${esc(S.name)} still lives his life, but can't really talk. Nothing is downloaded. You can add a brain any time in Settings.</p>
-    <div class="row"><button class="ghost" id="setupnone">Start with instincts only</button></div></div>`;
+    </div></div>`;
   const go = document.getElementById('setupgo'), wx = () => document.getElementById('wx').checked;
   go.onclick = async () => {
     const tier = (box.querySelector('input[name=tier]:checked')||{}).value || '';
@@ -1315,9 +1330,20 @@ async function openMenu(view='main'){
   drawMenu();
 }
 function closeMenu(){ menuEl.classList.remove('on'); }
+async function leaveSetup(){   // back out of "Choose a different brain" without changing anything
+  await post('api/brain/keep', {});
+  if (S.setup) S.setup = {...S.setup, choosing: false};
+  setupDrawn = ''; renderSetup(); openMenu('settings');
+}
 document.getElementById('openmenu').onclick = () => openMenu();
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { menuEl.classList.contains('on') ? (menuView==='main' ? closeMenu() : openMenu('main')) : openMenu(); }
+  if (e.key === 'Escape') {
+    const on = id => document.getElementById(id).classList.contains('on');
+    if (menuEl.classList.contains('on')) { menuView === 'main' ? closeMenu() : openMenu('main'); }
+    else if (on('title-screen')) { titleView === 'main' ? (hideTitle(), openMenu()) : showTitle('main'); }
+    else if (on('setup')) { (S.setup && S.setup.choosing) ? leaveSetup() : openMenu(); }
+    else openMenu();
+  }
   if (e.key === 'F11') { e.preventDefault(); setPref({fullscreen: !(SET && SET.fullscreen)}); }
 });
 async function setPref(change){
@@ -1332,7 +1358,7 @@ function drawMenu(){
   const upd = window.UPD;
   if (menuView === 'main'){
     menuBox.innerHTML = `<h2>${esc(S ? S.name : 'Pip')}'s cottage</h2>
-      <div class="sub">${esc(S && S.version || '')} · made with Claude</div>
+      <div class="msub">${esc(S && S.version || '')} · made with Claude</div>
       <div class="mlist">
         <button class="primary" onclick="closeMenu()">Continue</button>
         <button onclick="openMenu('settings')">Settings</button>
@@ -1496,7 +1522,7 @@ function drawMenu(){
   });
   btn('s-soulsave', async () => { await post('api/settings/soul', {text: document.getElementById('s-soul').value}); openMenu('settings'); });
   btn('s-soulreset', async () => { await post('api/settings/soul', {text: ''}); openMenu('settings'); });
-  btn('s-change', async () => { await post('api/brain/change', {}); closeMenu(); setupDrawn=''; });
+  btn('s-change', async () => { await post('api/brain/change', {}); closeMenu(); setupDrawn=''; S.setup = {...S.setup, choosing: true}; renderSetup(); });
   btn('s-ollama', async () => { await post('api/brain/ollama', {}); openMenu('settings'); });
   btn('s-remove', async () => { const b = document.getElementById('s-remove');
     if (b.dataset.armed) { await post('api/setup/reset', {}); closeMenu(); setupDrawn=''; }
@@ -2261,7 +2287,9 @@ function snapshotJPEG(){
         return off.toDataURL('image/jpeg', .82); } catch(e){ return null; }
 }
 const dayStr = ts => ts ? new Date(ts * 1000).toLocaleDateString([], {day: 'numeric', month: 'short', year: 'numeric'}) : '';
+let titleView = 'main';
 async function showTitle(view = 'main'){
+  titleView = view;
   const ov = document.getElementById('title-screen'); ov.classList.add('on');
   const box = document.getElementById('title-box'), name = esc(S ? S.name : 'Pip');
   if (view === 'main'){
@@ -2271,6 +2299,7 @@ async function showTitle(view = 'main'){
         <button class="primary" onclick="hideTitle()">Continue<small>${esc(cur.name)} · day ${cur.days} · ${cur.memories} memories</small></button>
         <button onclick="showTitle('new')">New game<small>start a fresh Pip (this one is saved)</small></button>
         <button onclick="showTitle('load')" ${d.saves.length ? '' : 'disabled'}>Load game<small>${d.saves.length ? `${d.saves.length} saved Pip${d.saves.length > 1 ? 's' : ''}` : 'no other Pips yet'}</small></button>
+        <button onclick="hideTitle(); openMenu()">Menu<small>settings, help, updates</small></button>
       </div>`;
   } else if (view === 'new'){
     box.innerHTML = `<div class="tt small">A new Pip</div>
