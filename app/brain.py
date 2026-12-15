@@ -61,6 +61,7 @@ class Brain:
         self.client = httpx.AsyncClient(timeout=CFG.LLM_TIMEOUT)
         self.soul = load_soul()
         self.people = lambda: ""   # set by the app: who's who in Pip's life
+        self.owner_people = lambda: ""   # set by the app: the people in your life, from his people book
         self.surroundings = None   # set by the app: where he is, what's around him, what he's done today
         self.status = "unknown"
         self.last_error = ""
@@ -136,12 +137,21 @@ class Brain:
             who = self.people()
         except Exception:
             who = ""
-        if not who:
-            return ""
-        return (f"THE PEOPLE IN YOUR LIFE (these are the only friends, family and neighbours you have):\n{who}\n"
-                f"Never invent other neighbours, relatives, pets or characters, and never mix these up "
-                f"(Mr Bramble is a hedgehog, not a dog). If someone mentions a person or animal who isn't on this "
-                f"list, say you don't think you know them and ask who they are.\n")
+        try:
+            theirs = self.owner_people()
+        except Exception:
+            theirs = ""
+        out = ""
+        if who:
+            out += (f"THE PEOPLE IN YOUR LIFE (these are the only friends, family and neighbours you have):\n{who}\n")
+        if theirs:
+            out += (f"THE PEOPLE IN {CFG.OWNER_NAME.upper()}'S LIFE (from your people book, everyone they've told "
+                    f"you about; use their names and remember who's who):\n{theirs}\n")
+        if out:
+            out += (f"Never invent other neighbours, relatives, pets or characters, and never mix these up "
+                    f"(Mr Bramble is a hedgehog, not a dog). If {CFG.OWNER_NAME} mentions a person or animal who "
+                    f"isn't on these lists, say you don't think you know them yet and ask who they are.\n")
+        return out
 
     async def _call(self, user, json_mode=True, max_tokens=300, history=None, system=None):
         if not CFG.LLM_ENABLED or not self.connected:
@@ -404,12 +414,29 @@ class Brain:
         prompt = (f"Here is a conversation you just had with {CFG.OWNER_NAME}:\n\n{convo}\n\n"
                   f"Things you already know about them:\n{already}\n\n"
                   f"What do you want to remember? Reply as JSON: "
-                  f'{{"facts": ["new, specific facts about {CFG.OWNER_NAME} (likes, plans, people, feelings, events), '
-                  f'written as short notes, only what they actually said"], '
-                  f'"summary": "one sentence about what you talked about, from your point of view"}}')
-        d = await self._call(prompt, max_tokens=400)
+                  f'{{"facts": ["new, specific facts about {CFG.OWNER_NAME} themselves (likes, plans, feelings, '
+                  f'events), written as short notes, only what they actually said"], '
+                  f'"people": [{{"name": "a person or pet they mentioned, by name", "who": "who they are to '
+                  f'{CFG.OWNER_NAME}, e.g. their sister, their dog, a friend from work", "facts": ["what they '
+                  f'said about them"]}}], '
+                  f'"summary": "one sentence about what you talked about, from your point of view"}}\n'
+                  f"Put every named person or animal in \"people\", even if you already knew them. Leave a list "
+                  f"empty if there's nothing new.")
+        d = await self._call(prompt, max_tokens=600)
         facts = [f for f in d.get("facts", []) if isinstance(f, str)][:6]
-        return facts, str(d.get("summary") or "").strip()
+        people = [p for p in (d.get("people") or []) if isinstance(p, dict)][:8]
+        return facts, str(d.get("summary") or "").strip(), people
+
+    async def study_people(self, lines, known):
+        """Go back through older chats to fill in the people book."""
+        convo = "\n".join(f"{CFG.OWNER_NAME if m['who'] == 'owner' else 'You'}: {m['text'][:300]}" for m in lines)
+        prompt = (f"You're reading back through old conversations with {CFG.OWNER_NAME} to fill in your book of the "
+                  f"people in their life.\n\n{convo}\n\nPeople already in your book: {known or 'nobody yet'}\n\n"
+                  f"List every person or pet {CFG.OWNER_NAME} named, with who they are to them and what they said "
+                  f"about them. Only what was actually said. Reply as JSON: "
+                  f'{{"people": [{{"name": "...", "who": "...", "facts": ["..."]}}]}}')
+        d = await self._call(prompt, max_tokens=600)
+        return [p for p in (d.get("people") or []) if isinstance(p, dict)][:12]
 
     async def greet(self, mood_line, memory, minutes_away):
         prompt = (f"RIGHT NOW: {mood_line}\n\nYOUR MEMORIES:\n{memory}\n\n"

@@ -30,6 +30,7 @@ from . import music
 from .inner import InnerLife, night, WORDS
 from .world import ACTIONS
 from .memory import ChatLog, Notes, Store
+from .people import PeopleBook
 from .world import GRANTABLE, World
 
 CFG.DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -62,6 +63,8 @@ def reload_life():
     world.s = None
     world.load()
     notes.items = store.read_json(notes.path, [])
+    fresh_people = PeopleBook(store)
+    people.people, people.studied_upto = fresh_people.people, fresh_people.studied_upto
     fresh_mail = Mailbox(CFG.DATA_DIR / "mail.json", store)
     mailbox.d = fresh_mail.d
     hobbies.d = Hobbies(hobbies.path, store, hobbies.sites).d
@@ -125,7 +128,9 @@ showcase = Showcase(CFG.DATA_DIR, store)
 scrapbook = Scrapbook(CFG.DATA_DIR, store)
 inner = InnerLife(CFG.DATA_DIR / "inner.json", store)
 notes = Notes(store)
+people = PeopleBook(store)
 _summarizing = False
+_studying = False
 brain: Brain = None  # created at startup
 PREFS_PATH = CFG.DATA_DIR / "prefs.json"
 PREF_DEFAULTS = {"creature_name": "", "owner_name": "", "chatterbox": False, "web_lookup": False, "describe_actions": False, "fullscreen": False, "window": "1180x760",
@@ -514,6 +519,9 @@ async def life_loop():
             asyncio.create_task(post_round(now))
         if world.s["meta"].get("unsummarized", 0) >= 4:
             asyncio.create_task(maybe_remember())
+        elif not _studying and now - world.s["meta"].get("last_chat_t", 0) > 300 and now - _last_study[0] > 120:
+            _last_study[0] = now
+            asyncio.create_task(study_people())
         if now - last_save > 20:
             world.save()
             last_save = now
@@ -524,6 +532,7 @@ async def lifespan(app):
     global brain, engine
     brain = Brain()
     brain.people = mailbox.people
+    brain.owner_people = people.roster
     timeline.export(CFG.CREATURE_NAME)   # the page next to the .exe comes back even if that folder was replaced
     brain.surroundings = world.context
     world.extra_context = life_news
@@ -1375,6 +1384,31 @@ def mood_line(chatty=True):
             f"{' at night' if world.is_night() else ''}." + (f" Outside it's {w['desc']}, {w['temp']}°C." if w else ""))
 
 
+_last_study = [0.0]
+
+
+async def study_people():
+    """While things are quiet, he reads back through older chats to fill in his people book, a bit at a time."""
+    global _studying
+    if _studying or _summarizing or not brain.connected or not brain.spare():
+        return
+    lines = [m for m in chatlog.lines(months=12) if m["t"] > people.studied_upto][:40]
+    if len(lines) < 4:
+        return
+    _studying = True
+    try:
+        folk = await brain.study_people(lines, ", ".join(p["name"] for p in people.people[:60]))
+        n = people.merge(folk, CFG.OWNER_NAME)
+        people.studied_upto = lines[-1]["t"]
+        people.save()
+        if n:
+            world.remember(f"read back through some old chats and filled in my people book")
+    except Exception as e:
+        print("couldn't study the people book:", repr(e))
+    finally:
+        _studying = False
+
+
 def memory_for(text, history, now):
     about, rel = notes.relevant(text)
     summaries = [n for n in notes.items if n["kind"] == "summary"][-3:]
@@ -1382,7 +1416,53 @@ def memory_for(text, history, now):
     # only recall older messages: not the one just sent, nor the ones already in the conversation window
     since = min(history[-16]["t"] if len(history) >= 16 else (history[0]["t"] if history else now), now)
     recalled = chatlog.search(text, exclude_after=since)
-    return brain._memory_block(about, rel, recalled, summaries)
+    block = brain._memory_block(about, rel, recalled, summaries)
+    folk = people.details(text + " " + " ".join(m.get("text", "") for m in history[-6:]))
+    if folk:
+        block += "\n\nFrom your people book, about who's being talked about:\n" + folk
+    return block
+
+
+class PersonIn(BaseModel):
+    name: str = ""
+    who: str = ""
+    facts: list[str] = []
+
+
+@app.get("/api/people")
+async def get_people():
+    """His people book: everyone you've told him about. Only ever on this PC."""
+    return {"people": people.public()}
+
+
+@app.post("/api/people")
+async def add_person(body: PersonIn):
+    if not body.name.strip():
+        raise HTTPException(400, "a name, please")
+    p = people.learn(body.name, body.who, body.facts, source="owner_edit")
+    if not p:
+        raise HTTPException(400, "that doesn't look like a name")
+    people.edit(p["id"], who=body.who if body.who else None)
+    people.save()
+    world.remember(f"{CFG.OWNER_NAME} told me about {p['name']}" + (f", {p['who']}" if p.get("who") else ""))
+    return {"ok": True, "person": p}
+
+
+@app.put("/api/people/{pid}")
+async def edit_person(pid: str, body: PersonIn):
+    p = people.edit(pid, body.name, body.who, body.facts)
+    if not p:
+        raise HTTPException(404, "not in the book")
+    people.save()
+    return {"ok": True, "person": p}
+
+
+@app.delete("/api/people/{pid}")
+async def delete_person(pid: str):
+    if not people.delete(pid):
+        raise HTTPException(404, "not in the book")
+    people.save()
+    return {"ok": True}
 
 
 @app.post("/api/chat")
@@ -1422,6 +1502,8 @@ async def chat(body: ChatIn):
     now = time.time()
     world.s["chat"].append({"t": now, "who": "owner", "text": text})
     chatlog.append("owner", text)
+    if people.notice(text):   # "my sister Amy": into his people book straight away
+        people.save()
     prefs = load_prefs()
     t_reply = time.time()
     reply, want = await brain.chat(mood_line(prefs["chatterbox"]), memory_for(text, history, now), history, text, asleep,
@@ -1478,9 +1560,12 @@ async def maybe_remember():
         since = meta.get("summarized_upto", 0)
         lines = [m for m in chatlog.lines(months=2) if m["t"] > since][-40:]
         if lines:
-            facts, summary = await brain.remember_conversation(lines, [n for n in notes.items if n["kind"] == "about_owner"])
+            facts, summary, folk = await brain.remember_conversation(lines, [n for n in notes.items if n["kind"] == "about_owner"])
             for f in facts:
                 notes.add("about_owner", f)
+            people.merge(folk, CFG.OWNER_NAME)
+            people.studied_upto = max(people.studied_upto, lines[-1]["t"])
+            people.save()
             if summary:
                 notes.add("summary", summary)
             notes.save()          # written safely + backed up

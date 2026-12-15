@@ -91,7 +91,11 @@
   .brain.err { color:var(--bad); }
   .overlay { position:fixed; inset:0; background:rgba(12,10,18,.88); display:none; align-items:center; justify-content:center; z-index:10; padding:16px; overflow-y:auto; }
   .overlay.on { display:flex; }
-  .overlay { align-items:flex-start; } .overlay > * { margin:auto; }
+  .overlay { align-items:flex-start; }
+  .people { display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:8px; margin-top:8px; }
+  .person { background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.08); border-radius:8px; padding:8px; }
+  .person ul { margin:4px 0 6px 18px; padding:0; } .person .row { margin:0; }
+  #person-edit label { display:block; margin:4px 0; } #person-edit input, #person-edit textarea { width:100%; box-sizing:border-box; } .overlay > * { margin:auto; }
   #setupbox { max-width:1180px; }
   .setup-top { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:4px; }
   .setup-top h2 { margin:0; }
@@ -291,7 +295,7 @@
         <button data-t="life">Pip's life<span class="badge" id="reqn" style="display:none"></span></button>
         <button class="collapse" id="collapse" title="Hide this panel for a bigger view">⟩</button>
       </div>
-      <div class="sub" id="lifebar"><button data-t="log">life log</button><button data-t="req">requests<span class="badge" id="reqn2" style="display:none"></span></button><button data-t="pip">about him</button><button data-t="hobbies">hobbies</button><button data-t="things">things</button><button data-t="scrap">scrapbook</button><button data-t="cal">calendar</button><button data-t="diary">diary</button><button data-t="mem">memories</button></div>
+      <div class="sub" id="lifebar"><button data-t="log">life log</button><button data-t="req">requests<span class="badge" id="reqn2" style="display:none"></span></button><button data-t="pip">about him</button><button data-t="hobbies">hobbies</button><button data-t="things">things</button><button data-t="people">people</button><button data-t="scrap">scrapbook</button><button data-t="cal">calendar</button><button data-t="diary">diary</button><button data-t="mem">memories</button></div>
       <div class="pane on" id="p-chat">
         <div id="chatlog"></div>
         <form id="chatform"><button type="button" class="ib" id="giftbtn" title="Give Pip a gift">🎁</button><label class="ib" id="showbtn" title="Show Pip a picture for his scrapbook">📷<input type="file" accept="image/*" id="showfile" hidden></label><input id="chatin" placeholder="say something…" autocomplete="off"><button class="go">say</button></form>
@@ -303,6 +307,7 @@
       <div class="pane" id="p-hobbies"></div>
       <div class="pane" id="p-pip"></div>
       <div class="pane" id="p-cal"></div>
+      <div class="pane" id="p-people"></div>
       <div class="pane" id="p-scrap"></div>
       <div class="pane" id="p-mail"></div>
       <div class="pane" id="p-log"></div>
@@ -1596,7 +1601,7 @@ async function post(url, body){ const r = await fetch(url, {method:'POST', heade
 async function decide(id, approve){ const n = document.getElementById('n-'+id); await post('api/requests/'+id, {approve, note: n ? n.value : ''}); document.activeElement?.blur(); }
 
 // side panel: Chat, Mail and "Pip's life" (life log, requests, diary, memories), plus the gift form
-const LIFE = ['log', 'req', 'pip', 'hobbies', 'things', 'scrap', 'cal', 'diary', 'mem'];
+const LIFE = ['log', 'req', 'pip', 'hobbies', 'things', 'people', 'scrap', 'cal', 'diary', 'mem'];
 let lastLife = 'log', lastObjKey = '', lastHobKey = -1, lastScrapKey = 0, lastPipKey = -1;
 function showTab(t){
   if (t === 'life') t = lastLife;
@@ -1613,6 +1618,7 @@ function showTab(t){
   if (t === 'hobbies') renderHobbies();
   if (t === 'cal') renderCal();
   if (t === 'scrap') renderScrap();
+  if (t === 'people') renderPeople();
   if (t === 'pip') renderPip();
 }
 // his inner life: how he feels, who he's becoming, the moments that matter, his dreams
@@ -1669,6 +1675,43 @@ document.getElementById('showfile').onchange = e => {
   inp.dataset.was = inp.placeholder; inp.placeholder = `📷 ${f.name}: what is it? (optional, then press say)`; inp.focus();
   document.getElementById('chatform').classList.add('picmode');
 };
+// his people book: everyone in your life you've told him about
+let editingPerson = null;
+async function renderPeople(){
+  const d = await (await fetch('api/people')).json(), el = document.getElementById('p-people');
+  if (editingPerson !== null) return;   // don't wipe what you're typing
+  el.innerHTML = `<p class="st">Everyone in your life you've told ${esc(S.name)} about. He reads this before every chat, so he keeps
+      track of who's who. He fills it in himself from your chats, and when things are quiet he reads back through
+      older chats to catch anyone he missed. It stays on this PC, is never shared with pen pals or posted, and you can fix or delete anything.</p>
+    <div class="row"><button class="go" onclick="editPerson('')">+ tell him about someone</button></div>
+    <div id="person-edit"></div>
+    <div class="people">${d.people.map(p => `<div class="person">
+        <div><b>${esc(p.name)}</b>${p.aka && p.aka.length ? ` <span class="st">(${esc(p.aka.join(', '))})</span>` : ''}${p.who ? ` · ${esc(p.who)}` : ''}</div>
+        ${p.facts.length ? `<ul>${p.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : `<div class="st">Nothing else yet.</div>`}
+        <div class="row"><button class="ghost" onclick="editPerson('${p.id}')">edit</button>
+        <button class="ghost" onclick="if(confirm('Take ${esc(p.name).replace(/'/g, '')} out of his people book?')) fetch('api/people/${p.id}', {method: 'DELETE'}).then(renderPeople)">remove</button></div></div>`).join('')
+      || `<p style="color:var(--dim)">Nobody yet. Tell him about your family, friends or pets in chat (for example "my sister Amy"), or add them here.</p>`}</div>`;
+  el._people = d.people;
+}
+function editPerson(id){
+  const el = document.getElementById('p-people'), p = (el._people || []).find(x => x.id === id) || {name: '', who: '', facts: []};
+  editingPerson = id;
+  document.getElementById('person-edit').innerHTML = `<div class="choice">
+      <label>Name <input id="pe-name" value="${esc(p.name)}" maxlength="40" placeholder="e.g. Amy"></label>
+      <label>Who they are to you <input id="pe-who" value="${esc(p.who)}" maxlength="80" placeholder="e.g. my sister, a nurse in Leeds"></label>
+      <label>Things he should know (one per line)<textarea id="pe-facts" rows="5" placeholder="loves gardening\nhas a dog called Bear">${esc(p.facts.join('\n'))}</textarea></label>
+      <div class="row"><button class="go" id="pe-save">save</button><button class="ghost" id="pe-cancel">cancel</button></div></div>`;
+  document.getElementById('pe-cancel').onclick = () => { editingPerson = null; renderPeople(); };
+  document.getElementById('pe-save').onclick = async () => {
+    const body = {name: document.getElementById('pe-name').value.trim(), who: document.getElementById('pe-who').value.trim(),
+                  facts: document.getElementById('pe-facts').value.split('\n').map(x => x.trim()).filter(Boolean)};
+    if (!body.name) return document.getElementById('pe-name').focus();
+    const r = await fetch(id ? `api/people/${id}` : 'api/people', {method: id ? 'PUT' : 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    if (!r.ok) return alert((await r.json()).detail || 'Couldn\'t save that.');
+    editingPerson = null; renderPeople();
+  };
+  document.getElementById('pe-name').focus();
+}
 async function renderScrap(){
   const d = await (await fetch('api/scrapbook')).json(), el = document.getElementById('p-scrap');
   el.innerHTML = `<p class="st">Pictures you've shown ${esc(S.name)}, with what he thought. Show him something with the 📷 button by the chat,
