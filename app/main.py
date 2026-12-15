@@ -353,8 +353,8 @@ async def handle_signal(kind, arg):
         await discord(f"🐾 **{CFG.CREATURE_NAME}** has a request: *\"{r['message']}\"*\n"
                       f"Wants: **{r['item']}** ({r['kind']}). Approve or deny it in the cottage.")
     elif kind == "make":
-        own = None if arg else threads.make_wish()   # on his own: a thread may say what he's been meaning to make
-        await make_thing(arg or own, own=bool(own))
+        wish, whose = (arg, "asked") if arg else threads.make_wish()   # on his own: a thread may say what to make
+        await make_thing(wish, own=whose == "own")
     elif kind == "research":
         await do_research(arg)
     elif kind == "website":
@@ -706,6 +706,49 @@ async def get_inner():
 async def get_threads():
     """What's on Pip's mind: active and waiting threads, recently finished ones, and a short log."""
     return threads.public()
+
+
+class ThreadIn(BaseModel):
+    text: str
+
+
+async def brain_reading(text):
+    """Only when the word rules find nothing: the brain may say which of his REAL activities you meant (or none)."""
+    if not (CFG.LLM_ENABLED and brain and brain.connected and brain.spare()):
+        return None
+    from .threads import NOT_GOALS
+    opts = {a: d["label"] for a, d in ACTIONS.items() if a not in NOT_GOALS}
+    try:
+        d = await brain._call(
+            f"{CFG.OWNER_NAME} would like you to work on this over the next few days: \"{text[:120]}\".\n"
+            f"Which ONE of your activities would honestly do that? " + "; ".join(f"{a} = {l}" for a, l in opts.items())
+            + '\nIf none of them really fits, say none. Reply as JSON: {"action": "<id or none>"}', max_tokens=40)
+    except Exception:
+        return None
+    a = str((d or {}).get("action", "")).strip().lower() if isinstance(d, dict) else ""
+    return {"kind": "action", "action": a} if a in opts else None
+
+
+@app.post("/api/threads")
+async def give_thread(body: ThreadIn):
+    """You give Pip something to think about. He takes it on if he really can, and says so honestly if not."""
+    from .threads import understand
+    picked = None if understand(body.text, CFG.CREATURE_NAME) else await brain_reading(body.text)
+    t, reply = threads.give(body.text, CFG.OWNER_NAME, world.season()[0], name=CFG.CREATURE_NAME, picked=picked)
+    if t:
+        world.remember(f"{CFG.OWNER_NAME} gave me something to think about: {t['what']}")
+    inner.save()
+    world.say(reply)
+    return {"ok": bool(t), "reply": reply, "threads": threads.public()}
+
+
+@app.delete("/api/threads/{tid}")
+async def remove_thread(tid: str):
+    """Take back a thread you gave him. His own ones are his to finish or let go."""
+    if not threads.remove(tid):
+        raise HTTPException(404, "Only things you gave him can be taken back.")
+    inner.save()
+    return {"ok": True, "threads": threads.public()}
 
 
 @app.post("/api/inner/dream_now")

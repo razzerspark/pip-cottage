@@ -223,7 +223,7 @@
   .stage { flex:1; min-width:0; display:flex; align-items:center; justify-content:center; padding:12px; }
   .col { display:flex; flex-direction:column; max-width:100%; gap:6px; }
   .game { position:relative; display:inline-block; line-height:0; max-width:100%; }
-  :root { --mindh: 36px; } body.mindopen { --mindh: 168px; }
+  :root { --mindh: 36px; } body.mindopen { --mindh: 206px; }
   .game canvas { width:auto; height:auto; max-width:100%; max-height:calc(100vh - 46px - 26px - var(--mindh)); border-radius:12px; border:2px solid var(--line); }
   /* "On Pip's mind": a little console under the game (his threads) */
   .mind { width:0; min-width:100%; box-sizing:border-box; background:#120e19; border:1px solid var(--line); border-radius:10px;
@@ -242,6 +242,13 @@
   .mind .row.aside { color:var(--dim); } .mind .row.aside .w::after { content:" (put aside)"; }
   .mind .log { color:#8f86a6; margin-top:4px; } .mind .log span { color:#6d6585; }
   .mind .empty { color:var(--dim); }
+  .mind .row .x { flex:none; background:none; border:0; color:var(--dim); cursor:pointer; padding:0 2px; font:inherit; }
+  .mind .row .x:hover { color:var(--bad); }
+  .mind .mg { display:none; gap:6px; padding:0 10px 7px; } body.mindopen .mind .mg { display:flex; }
+  .mind .mg input { flex:1; min-width:0; background:#1d1727; border:1px solid var(--line); border-radius:6px; color:var(--text);
+                    font:inherit; padding:4px 8px; }
+  .mind .mg .go { font:inherit; padding:3px 12px; }
+  .mind .mreply { display:none; padding:0 10px 7px; color:var(--acc); } body.mindopen .mind .mreply:not(:empty) { display:block; }
   .rooms { position:absolute; top:10px; left:10px; right:10px; display:flex; gap:6px; flex-wrap:wrap; line-height:1.3; margin:0; pointer-events:none; }
   .rooms > * { pointer-events:auto; }
   .roomtab { background:rgba(20,15,28,.78); border:1px solid rgba(255,255,255,.15); color:var(--text); border-radius:10px; padding:5px 10px; font-size:12px; backdrop-filter:blur(4px); }
@@ -311,7 +318,10 @@
     </div>
     <div class="mind" id="mind"><div class="mh" id="mindhead" title="What Pip is working towards over the next few days">
       <b>ON PIP'S MIND</b><span class="sum" id="mindsum"></span><span class="tog" id="mindtog"></span></div>
-      <div class="mb" id="mindbody"></div></div>
+      <div class="mb" id="mindbody"></div>
+      <form class="mg" id="mindgive"><input id="mindin" maxlength="120" autocomplete="off"
+        placeholder="give Pip something to think about… (learn to bake, make a birdhouse, learn about koi)"><button class="go">give</button></form>
+      <div class="mreply" id="mindreply"></div></div>
     </div></section>
     <aside class="side">
       <div class="strip"><button class="ib" data-open="chat" title="Chat">💬</button><button class="ib" data-open="mail" title="Mail">✉</button><button class="ib" data-open="log" title="Pip's life">📖</button></div>
@@ -1912,13 +1922,33 @@ function renderMind(force){
   const row = (t, cls) => {
     const pct = t.need ? Math.round(100 * t.done / t.need) : 0;
     return `<div class="row ${cls}${t.source === 'owner' ? ' owner' : ''}" title="${esc(t.why)}">▸ <span class="w">${esc(t.what)}</span>`
-      + `<span class="n">${t.done}/${t.need}</span><span class="pb"><i style="width:${pct}%"></i></span></div>`;
+      + `<span class="n">${t.done}/${t.need}</span><span class="pb"><i style="width:${pct}%"></i></span>`
+      + (t.source === 'owner' ? `<button class="x" data-rm="${esc(t.id)}" title="Take it back (only ones you gave him)">✕</button>` : '') + `</div>`;
   };
   const rows = T.active.map(t => row(t, '')).join('') + T.paused.map(t => row(t, t.paused_why === 'full' ? 'wait' : 'aside')).join('');
   const log = T.log.slice(0, 5).map(l => `<div class="log"><span>${hhmm(l.t)}</span> ${esc(l.text)}</div>`).join('');
   document.getElementById('mindbody').innerHTML = (rows || `<div class="empty">Nothing on his mind just yet. Something will come up: a new season, a thing he makes, a hobby.</div>`) + log;
 }
 document.getElementById('mindhead').onclick = () => setMind(!document.body.classList.contains('mindopen'));
+let mindReplyTimer = 0;
+function mindSays(text){
+  const el = document.getElementById('mindreply'); el.textContent = text ? `${S.name}: “${text}”` : '';
+  clearTimeout(mindReplyTimer); if (text) mindReplyTimer = setTimeout(() => { el.textContent = ''; }, 15000);
+}
+document.getElementById('mindgive').onsubmit = async e => {
+  e.preventDefault();
+  const inp = document.getElementById('mindin'), text = inp.value.trim(); if (!text) return;
+  inp.disabled = true;
+  try { const r = await post('api/threads', {text}); mindSays(r.reply); if (r.ok) inp.value = '';
+        if (r.threads) { S.threads = r.threads; renderMind(true); } }
+  catch (err) { mindSays('hm, something went wrong there. try again?'); }
+  inp.disabled = false; inp.focus();
+};
+document.getElementById('mindbody').onclick = async e => {
+  const b = e.target.closest('[data-rm]'); if (!b) return;
+  const r = await fetch('api/threads/' + encodeURIComponent(b.dataset.rm), {method: 'DELETE'});
+  if (r.ok) { const d = await r.json(); S.threads = d.threads; renderMind(true); }
+};
 try { if (localStorage.getItem('pip-mind') !== 'closed') document.body.classList.add('mindopen'); } catch(e) { document.body.classList.add('mindopen'); }
 try { if (localStorage.getItem('pip-panel') === 'closed') document.body.classList.add('collapsed'); } catch(e) {}
 document.getElementById('brainpill').onclick = () => openMenu('help');

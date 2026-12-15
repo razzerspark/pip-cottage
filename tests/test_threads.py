@@ -79,13 +79,13 @@ def test_making_something_can_start_a_better_one(tmp_path):
     inner, _, th = setup(tmp_path, dice=0.0)
     inner.emit("made_thing", "made Little boat", name="Little boat")
     m = [t for t in th.active() if t["kind"] == "make"]
-    assert len(m) == 1 and th.make_wish() == "an even better little boat"
+    assert len(m) == 1 and th.make_wish() == ("an even better little boat", "own")
     inner.emit("made_thing", "made Little boat", name="Little boat")
     assert len([t for t in th.all() if t["kind"] == "make"]) == 1          # one per thing
     th.on_action("make", {"asked": True})                                   # making what you asked for doesn't count
     assert m[0]["status"] == "active"
     th.on_action("make", {"asked": False})
-    assert m[0]["status"] == "done" and th.make_wish() is None
+    assert m[0]["status"] == "done" and th.make_wish() == (None, None)
     inner.emit("made_thing", "made An even better little boat", name="An even better little boat")
     assert len([t for t in th.all() if t["kind"] == "make"]) == 1          # no endless "better better"
 
