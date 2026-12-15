@@ -225,7 +225,8 @@ class Threads:
         def row(t):
             done, need = self.progress(t)
             return {"id": t["id"], "kind": t["kind"], "what": t["what"], "why": t["why"], "source": t["source"],
-                    "status": t["status"], "done": done, "need": need, "started": t["started"], "done_at": t["done_at"]}
+                    "status": t["status"], "paused_why": t.get("paused_why"), "done": done, "need": need,
+                    "started": t["started"], "done_at": t["done_at"]}
         return {"active": [row(t) for t in self.active()], "paused": [row(t) for t in self.paused()],
                 "done": [row(t) for t in sorted((t for t in self.all() if t["status"] == "done"),
                                                 key=lambda t: -(t["done_at"] or 0))[:10]],

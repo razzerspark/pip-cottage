@@ -162,6 +162,11 @@ def test_the_app_wires_threads_in():
             th.start("garden", "look after the beds", "growing", [("tend", 2)], key="test-garden")
             r = c.get("/api/threads").json()
             assert any(t["what"] == "look after the beds" for t in r["active"]) and r["log"]
+            # the console under the game reads them from the state the page polls every second
+            s = c.get("/api/state").json()["threads"]
+            row = next(t for t in s["active"] if t["what"] == "look after the beds")
+            assert (row["done"], row["need"], row["source"]) == (0, 2, "own") and "paused" in s and "log" in s
+            assert 'id="mind"' in c.get("/").text
             assert "look after the beds" in main.life_news()
             assert main.world.weight_hook("tend") >= PULL_OWN
             main.finished("tend", {"season": "summer", "asked": False})

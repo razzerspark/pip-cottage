@@ -913,6 +913,7 @@ async def state():
     s["feeling"] = inner.mood_line()
     a = inner.d.get("away")
     s["away"] = a if a and not a.get("seen") else None
+    s["threads"] = threads.public()   # the "On Pip's mind" console under the game
     w = showcase.waiting()
     s["show"] = {**w, "url": f"api/pipthings/{w['id']}"} if w else None
     s["sites"] = {"n": len(hobbies.d["sites"]), "newest": max((x["updated"] for x in hobbies.d["sites"]), default=0)}
