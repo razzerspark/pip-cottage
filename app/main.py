@@ -24,6 +24,9 @@ from .saves import Saves
 from . import personalities, crafts
 from .hobbies import Hobbies
 from .lifecal import LifeCalendar
+from .showcase import Showcase
+from .scrapbook import Scrapbook
+from . import music
 from .memory import ChatLog, Notes, Store
 from .world import GRANTABLE, World
 
@@ -61,6 +64,8 @@ def reload_life():
     mailbox.d = fresh_mail.d
     hobbies.d = Hobbies(hobbies.path, store, hobbies.sites).d
     calendar.d = LifeCalendar(calendar.path, store).d
+    showcase.d = Showcase(CFG.DATA_DIR, store).d
+    scrapbook.d = Scrapbook(CFG.DATA_DIR, store).d
     export = timeline.export_dir
     fresh_tl = Timeline(CFG.DATA_DIR / "timeline.json", store, CFG.DATA_DIR / "timeline_photos")
     timeline.d = fresh_tl.d
@@ -112,6 +117,8 @@ async def maybe_post(now, force=False, photo=None):
 chatlog = ChatLog(store)
 hobbies = Hobbies(CFG.DATA_DIR / "hobbies.json", store, CFG.DATA_DIR / "sites")
 calendar = LifeCalendar(CFG.DATA_DIR / "calendar.json", store)
+showcase = Showcase(CFG.DATA_DIR, store)
+scrapbook = Scrapbook(CFG.DATA_DIR, store)
 notes = Notes(store)
 _summarizing = False
 brain: Brain = None  # created at startup
@@ -211,6 +218,7 @@ async def deliver_mail(sender=None, kind=None):
 
 async def read_mail():
     """Pip has walked out and opened his post: he reacts, remembers it, and writes back to you if it's from you."""
+    world.fx("hearts")
     for l in mailbox.unread_for_pip()[:2]:
         name = l["from_name"]
         reaction = ""
@@ -310,6 +318,8 @@ async def handle_signal(kind, arg):
         await do_website(arg)
     elif kind == "drew":
         await drew(arg)
+    elif kind == "compose":
+        await do_compose()
     elif kind == "diary":
         start = time.time() - 18 * 3600
         mems = [m["text"] for m in world.s["memories"] if m["t"] > start][-30:]
@@ -418,6 +428,14 @@ async def life_loop():
         now = time.time()
         world.brain_on = CFG.LLM_ENABLED and brain.connected and brain.spare()
         world.site_ready = site_ready()
+        if now - _inbox_check[0] > 20:
+            _inbox_check[0] = now
+            try:
+                for f in scrapbook.new_in_inbox()[:3]:
+                    page = scrapbook.add(f.read_bytes(), f.stem.replace("_", " "), "folder")
+                    asyncio.create_task(look_at(page))
+            except Exception as e:
+                print("show pip folder:", repr(e))
         if now - _plan_check[0] > 60:
             _plan_check[0] = now
             if calendar.needs_plan() and not (world.c["action"] and world.c["action"]["type"] == "sleep"):
@@ -586,6 +604,7 @@ async def wipe(body: WipeIn):
     Store.frozen = True
     if CFG.DESKTOP:   # the app closes, then the folders are removed once nothing has them open
         WIPE.update(data=str(CFG.DATA_DIR), brain=str(engine.root) if (body.brain and engine) else "",
+                    shortcuts=load_prefs().get("shortcuts", []),
                     export=os.environ.get("PIP_EXPORT_DIR", ""))
         return {"ok": True, "quit": True}
     for f in CFG.DATA_DIR.iterdir():   # server: empty the data folder and start a brand-new Pip
@@ -645,6 +664,96 @@ async def pip_site(slug: str):
         "X-Content-Type-Options": "nosniff"})
 
 
+@app.get("/api/pipthings")
+async def pipthings():
+    return {"folder": str(showcase.dir), "inbox": str(scrapbook.inbox), "shortcuts": load_prefs().get("shortcuts", []),
+            "items": [{**i, "url": f"api/pipthings/{i['id']}"} for i in reversed(showcase.d["items"][-200:])]}
+
+
+@app.get("/api/pipthings/{iid}")
+async def pipthing_file(iid: str):
+    i = showcase.get(iid)
+    p = showcase.path_of(i) if i else None
+    if not p:
+        raise HTTPException(404, "not found")
+    if p.is_dir():
+        p = p / "index.html"
+        return FileResponse(p, media_type="text/html", headers={"Content-Security-Policy": "sandbox allow-popups; default-src 'none'; style-src 'unsafe-inline'"})
+    return FileResponse(p, filename=p.name)
+
+
+class ShowIn(BaseModel):
+    reaction: str = ""
+
+
+@app.post("/api/show/{iid}")
+async def show_seen(iid: str, body: ShowIn):
+    i = showcase.seen(iid, body.reaction)
+    if not i:
+        raise HTTPException(404, "not found")
+    if body.reaction:
+        world.remember(f"showed {CFG.OWNER_NAME} my {i['title']} and they said: {body.reaction}")
+        world.c["needs"]["social"] = min(100, world.c["needs"]["social"] + 12)
+        world.fx("hearts")
+    return {"ok": True}
+
+
+@app.post("/api/show/{iid}/download")
+async def show_download(iid: str):
+    if not CFG.DESKTOP:
+        return {"url": f"api/pipthings/{iid}"}       # in a browser, the browser downloads it
+    dest = showcase.to_downloads(iid)
+    if not dest:
+        raise HTTPException(400, "Couldn't find your Downloads folder.")
+    return {"saved": str(dest)}
+
+
+@app.post("/api/shortcuts")
+async def shortcuts():
+    if not CFG.DESKTOP:
+        raise HTTPException(400, "Only in the desktop app.")
+    return {"made": make_shortcuts()}
+
+
+class ScrapIn(BaseModel):
+    image: str
+    caption: str = ""
+
+
+@app.post("/api/scrapbook")
+async def scrap_add(body: ScrapIn):
+    import base64
+    if len(body.image) > 20_000_000:
+        raise HTTPException(400, "That picture is too big.")
+    try:
+        page = scrapbook.add(base64.b64decode(body.image.split(",", 1)[-1]), body.caption)
+    except Exception:
+        raise HTTPException(400, "That doesn't look like a picture.")
+    asyncio.create_task(look_at(page))
+    return page
+
+
+@app.get("/api/scrapbook")
+async def scrap_list():
+    return {"pages": list(reversed(scrapbook.d["pages"])), "inbox": str(scrapbook.inbox),
+            "online": brain.online}
+
+
+@app.get("/api/scrapbook/{pid}.jpg")
+async def scrap_img(pid: str):
+    f = scrapbook.dir / f"{pid}.jpg"
+    if not re.fullmatch(r"[0-9a-f]{8}", pid) or not f.exists():
+        raise HTTPException(404, "not found")
+    return FileResponse(f)
+
+
+@app.delete("/api/scrapbook/{pid}")
+async def scrap_remove(pid: str):
+    if not scrapbook.remove(pid):
+        raise HTTPException(404, "not found")
+    return {"ok": True}
+
+
 @app.post("/api/command")
 async def command(body: CommandIn):
     """Clicking something in a room, or "Call Pip here": he goes and does it, whatever he was up to."""
@@ -682,6 +791,9 @@ async def state():
     s["setup"] = engine.public() if engine else None
     s["mail"] = {"unread_pip": len(mailbox.unread_for_pip()), "unread_owner": len(mailbox.unread_for_owner())}
     s["timeline"] = {"want_photo": timeline.wanting_photo(), "posts": len(timeline.d["posts"])}
+    w = showcase.waiting()
+    s["show"] = {**w, "url": f"api/pipthings/{w['id']}"} if w else None
+    s["music"]["practising"] = practise_tune() if world.c["action"] and world.c["action"]["type"] == "practise" else None
     s["about"] = {"data_dir": str(CFG.DATA_DIR), "desktop": CFG.DESKTOP,
                   "weather": (engine.prefs.get("weather", False) if engine else CFG.WEATHER != "off")}
     s["version"] = VERSION
@@ -728,7 +840,10 @@ async def make_thing(wish=None):
     world.remember(f"made {item['name']} myself" + (f" because {CFG.OWNER_NAME} asked" if wish else "")
                    + f": {item['description']}")
     timeline_event(f"made {item['name']}", item["description"])
-    await make_art(o, item)
+    world.fx("sparkle")
+    if await make_art(o, item):
+        showcase.add("thing", item["name"], "png", data=crafts.on_paper((THINGS_DIR / f"{o['id']}.png").read_bytes(), px=10),
+                     text=item["description"])
 
 
 def owner_likes():
@@ -763,6 +878,7 @@ async def do_research(topic=None):
                            f"{i['hours']:g} hours over {len(i['days'])} days. so proud!")
             world.say(f"I think I really understand {i['topic']} now!")
             timeline_event(f"finished his big {i['topic']} project", f"{i['hours']:g} hours over {len(i['days'])} days")
+            world.fx("magic")
             return
         q = hobbies.next_question(i)
     findings, sources = [], []
@@ -779,6 +895,7 @@ async def do_research(topic=None):
     world.say(random.choice([f"ooh! did you know? {facts[0]}", f"{i['topic']} is SO interesting",
                              f"another hour on {i['topic']}. I'm getting somewhere!"]))
     timeline_event(f"learned about {i['topic']}", facts[0])
+    world.fx("sparkle")
     await maybe_share(i, q, facts)
 
 
@@ -798,8 +915,10 @@ async def maybe_share(i, q, facts):
             png = await crafts.pip_draws(brain, {"name": f"my own drawing about {i['topic']}",
                                                  "description": f"an original picture inspired by this: {facts[0]}"})
             if png:
+                art = crafts.on_paper(png)
                 timeline.add_picture(f"I drew this! My own little picture, inspired by all the {i['topic']} I've been learning about.",
-                                     season, room, crafts.on_paper(png), kind="art")
+                                     season, room, art, kind="art")
+                showcase.add("drawing", f"{i['topic']} drawing", "png", data=art, text=f"inspired by my {i['topic']} project")
                 world.remember(f"drew my own picture about {i['topic']} and shared it on my timeline")
     except Exception as e:
         print("sharing failed:", repr(e))
@@ -819,9 +938,12 @@ async def drew(idea):
     for desk in world.objs("desk")[:1]:
         if desk["meta"].get("drawings"):
             desk["meta"]["drawings"][-1]["art"] = name
+    art = crafts.on_paper(png)
+    showcase.add("drawing", idea, "png", data=art, show=random.random() < 0.5)
+    world.fx("sparkle")
     if random.random() < 0.5:
         timeline.name = CFG.CREATURE_NAME
-        timeline.add_picture(f"Drew {idea} today.", world.season()[0], "living", crafts.on_paper(png), kind="art")
+        timeline.add_picture(f"Drew {idea} today.", world.season()[0], "living", art, kind="art")
 
 
 async def do_website(topic=None):
@@ -834,6 +956,8 @@ async def do_website(topic=None):
         first = site["versions"] == 1
         world.remember(f"{'made a website' if first else 'worked on my website'} about {i['topic']}: \"{site['title']}\"")
         world.say(f"my {i['topic']} website is {'up' if first else 'even better now'}! come and look!")
+        world.fx("magic")
+        showcase.add("website", site["title"], "site", src=hobbies.sites / site["slug"], text=f"my website about {i['topic']}")
         timeline_event(f"{'made' if first else 'updated'} his website about {i['topic']}", site["title"])
 
 
@@ -855,6 +979,7 @@ def on_remember(text):
 
 _planning = False
 _plan_check = [0.0]
+_inbox_check = [0.0]
 
 
 async def plan_day():
@@ -870,6 +995,88 @@ async def plan_day():
         _planning = False
 
 
+def practise_tune():
+    """What he's practising: the folk tunes first, then his own."""
+    own = world.s["meta"].get("tunes") or []
+    skill = world.s["meta"].get("music_skill", 0.0)
+    if own and random.random() < 0.6:
+        return own[-1]
+    return music.STARTERS[min(len(music.STARTERS) - 1, int(skill // 10))]
+
+
+async def do_compose():
+    skill = world.s["meta"].get("music_skill", 0.0)
+    cur = hobbies.current()
+    tune = await music.compose(brain if brain.spare() else None, world.context(), skill, cur["topic"] if cur else None)
+    m = world.s["meta"]
+    m["tunes"] = (m.get("tunes") or []) + [tune]
+    m["tunes"] = m["tunes"][-30:]
+    data = await asyncio.to_thread(music.wav, tune)
+    showcase.add("tune", tune["title"], "wav", data=data, text=tune.get("about", ""))
+    timeline.name = CFG.CREATURE_NAME
+    timeline.add_media(f"I wrote a tune! It's called \"{tune['title']}\"." + (f" It's about {tune['about']}." if tune.get("about") else ""),
+                       world.season()[0], "living", data, "wav", kind="tune")
+    world.remember(f"wrote my own tune on the ukulele, called \"{tune['title']}\"" + (f" ({tune['about']})" if tune.get("about") else ""))
+    world.say(f"I wrote a tune! \"{tune['title']}\" ♪")
+    world.fx("notes")
+
+
+async def look_at(page):
+    """He looks at a picture you showed him (if his brain can see), reacts, and asks about it."""
+    cap = page["caption"]
+    said, saw = "", ""
+    if brain.connected and brain.spare(1.0):
+        d = await brain.see(scrapbook.jpeg(page),
+                            f"{CFG.OWNER_NAME} is showing you a picture" + (f" ('{cap}')" if cap else "") + " for your scrapbook. "
+                            f"Look at it carefully. Reply with JSON only: {{\"can_see\": true or false, \"what\": \"<what you see, "
+                            f"one sentence>\", \"say\": \"<what you say to them: react warmly, then ask one curious question about it>\"}}")
+        if isinstance(d, dict) and d.get("can_see") and d.get("what"):
+            saw, said = str(d["what"])[:200], str(d.get("say", ""))[:300]
+    if not said and brain.connected:
+        try:
+            said = (await brain._call(
+                f"{CFG.OWNER_NAME} just showed you a picture for your scrapbook" + (f" and said it's: '{cap}'" if cap else "")
+                + ". Your eyes aren't good enough to make out photos yet, so you can't see it clearly. React warmly, say "
+                f"honestly that you can't quite make it out" + (", but use what they told you" if cap else "")
+                + ", and ask them one or two curious questions about it. Short, no asterisks.", json_mode=False, max_tokens=90)).strip()
+        except Exception:
+            said = ""
+    said = said or (f"ooh, for my scrapbook? {cap}! tell me all about it!" if cap else
+                    "ooh, a picture for my scrapbook! I can't quite make it out though. what is it?")
+    page.update(saw=saw, said=said, could_see=bool(saw))
+    scrapbook.save()
+    world.s["chat"].append({"t": time.time(), "who": "creature", "text": said, "scrap": page["id"]})
+    chatlog.append("creature", said)
+    world.remember(f"{CFG.OWNER_NAME} showed me a picture for my scrapbook: {cap or saw or 'something I could not quite see'}")
+    world.say(said[:120])
+    world.fx("hearts")
+
+
+def make_shortcuts():
+    """Links in the person's Downloads folder to Pip's Things and the Show Pip folder (only when they ask)."""
+    downloads, made = Path.home() / "Downloads", []
+    if not downloads.exists():
+        return made
+    for name, target in (("Pip's Things", showcase.dir), ("Show Pip", scrapbook.inbox)):
+        target.mkdir(parents=True, exist_ok=True)
+        link = downloads / name
+        if link.exists() or link.is_symlink():
+            made.append(str(link))
+            continue
+        try:
+            if os.name == "nt":   # a folder junction: no admin rights needed, and it points straight at his folder
+                subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+            else:
+                os.symlink(target, link, target_is_directory=True)
+            made.append(str(link))
+        except Exception as e:
+            print("couldn't make a shortcut:", repr(e))
+    p = load_prefs()
+    p["shortcuts"] = sorted(set(p.get("shortcuts", []) + made))
+    save_prefs(p)
+    return made
+
+
 def life_news():
     """The post, his timeline: things in his life outside the cottage walls."""
     out = []
@@ -881,6 +1088,11 @@ def life_news():
         out.append(f"You recently read a letter from {l.get('from_name', l['from'])}.")
     out.append(hobbies.block())
     out.append(calendar.plan_line())
+    out.append(scrapbook.block(CFG.OWNER_NAME))
+    skill = world.s["meta"].get("music_skill", 0)
+    if skill:
+        own = [t["title"] for t in (world.s["meta"].get("tunes") or [])][-4:]
+        out.append(f"You're learning the ukulele (skill {int(skill)}/100)" + (f"; tunes you've written: {', '.join(own)}" if own else "") + ".\n")
     posts = timeline.d["posts"][-2:]
     if posts:
         out.append("You keep a little timeline (like a diary people can see). Your latest posts: "
@@ -1334,7 +1546,7 @@ async def timeline_page():
 @app.get("/api/timeline/photo/{name}")
 async def timeline_photo(name: str):
     import re as _re
-    if not _re.fullmatch(r"[0-9a-f]{8}\.(jpg|png)", name) or not (timeline.photos / name).exists():
+    if not _re.fullmatch(r"[0-9a-f]{8}\.(jpg|png|wav)", name) or not (timeline.photos / name).exists():
         raise HTTPException(404, "no such photo")
     return FileResponse(timeline.photos / name)
 

@@ -101,13 +101,15 @@ class Desktop:
             return True
         return False
 
-    def open_data_folder(self):
-        """Show Pip's data folder (in AppData) in Explorer."""
+    def open_data_folder(self, sub=""):
+        """Show Pip's data folder (in AppData), or Pip's Things / Show Pip inside it, in Explorer."""
+        target = DATA / sub if sub in ("Pip's Things", "Show Pip") else DATA
+        target.mkdir(parents=True, exist_ok=True)
         try:
             if os.name == "nt":
-                os.startfile(str(DATA))
+                os.startfile(str(target))
             else:
-                subprocess.Popen(["xdg-open", str(DATA)])
+                subprocess.Popen(["xdg-open", str(target)])
             return True
         except Exception:
             return False
@@ -226,6 +228,15 @@ def finish_wipe():
             sys.stdout = sys.stderr = open(os.devnull, "w")
     except Exception:
         pass
+    for link in WIPE.get("shortcuts", []):   # the Downloads shortcuts: remove the link only, never what it points to
+        try:
+            lp = Path(link)
+            if lp.is_symlink():
+                lp.unlink()
+            elif getattr(lp, "is_junction", lambda: False)():
+                os.rmdir(lp)
+        except OSError:
+            pass
     targets = [WIPE.get("data"), WIPE.get("brain")]
     exp = WIPE.get("export")
     if exp:

@@ -156,6 +156,32 @@ class Brain:
             self.status, self.last_error = "error", f"{type(e).__name__}: {e}"[:300]
             raise
 
+    async def see(self, jpeg, question):
+        """Show the brain a picture. Returns its answer, or None if this brain can't see pictures."""
+        import base64
+        if not self.connected:
+            return None
+        b64 = base64.b64encode(jpeg).decode()
+        base = getattr(self, "base_url", CFG.LLM_BASE_URL)
+        try:
+            model = await self._model()
+            if ":11434" in base:     # Ollama: only vision models accept images
+                root = base.rstrip("/").removesuffix("/v1")
+                r = await self.client.post(root + "/api/chat", json={
+                    "model": model, "stream": False, "format": "json", "think": False,
+                    "messages": [{"role": "system", "content": self.system()},
+                                 {"role": "user", "content": question, "images": [b64]}]})
+                r.raise_for_status()
+                return _parse_json(r.json()["message"]["content"])
+            payload = {"model": model, "max_tokens": 400, "temperature": 0.7, "messages": [
+                {"role": "system", "content": self.system()},
+                {"role": "user", "content": [{"type": "text", "text": question},
+                                             {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}]}]}
+            return await self._post(base, payload, json_mode=True, chat=True)
+        except Exception as e:
+            print("couldn't look at the picture:", repr(e)[:200])
+            return None
+
     async def _post(self, base, payload, json_mode, chat=False):
         if self.online:   # online brains: stay within the day's budget, and rest when asked to
             if time.time() < self.rest_until:

@@ -58,6 +58,16 @@ class Timeline:
         self.export()
         return p
 
+    def add_media(self, text, season, room, data, ext, kind="tune"):
+        """A post with a sound file (a tune he wrote)."""
+        p = self.add(text, season, room, want_photo=False)
+        name = f"{p['id']}.{ext}"
+        (self.photos / name).write_bytes(data)
+        p.update(media=name, kind=kind)
+        self.save()
+        self.export()
+        return p
+
     def add_photo(self, pid, jpg_bytes):
         p = next((x for x in self.d["posts"] if x["id"] == pid), None)
         if not p or not p.get("want_photo"):
@@ -86,6 +96,8 @@ class Timeline:
         for p in reversed(self.d["posts"][-400:]):
             when = time.strftime("%a %d %b %Y · %H:%M", time.localtime(p["t"]))
             photo = f'<img class="photo" src="{html.escape(photo_url(p["photo"]))}" alt="">' if p.get("photo") else ""
+            if p.get("media"):
+                photo += f'<audio controls preload="none" src="{html.escape(photo_url(p["media"]))}"></audio><div class="credit">🎵 Written by {html.escape(name)}</div>'
             if p.get("credit"):
                 link = (f'<a href="{html.escape(p["credit_url"])}" target="_blank" rel="noopener">{html.escape(p["credit"])}</a>'
                         if p.get("credit_url", "").startswith("https://") else html.escape(p["credit"]))
@@ -111,7 +123,7 @@ article{{display:flex;gap:12px;padding:14px 18px;border-bottom:1px solid #2e2638
 .av{{width:44px;height:44px;border-radius:50%;background:#7aa7e0;flex:none;image-rendering:pixelated}}
 .body{{flex:1;min-width:0}} .head span{{color:#a99fb8;font-size:13px}} .body p{{margin:4px 0 8px;white-space:pre-wrap}}
 .photo{{width:100%;border-radius:12px;border:1px solid #2e2638;image-rendering:pixelated;display:block}}
-.credit{{font-size:12px;color:#a99fb8;margin-top:4px}} .credit a{{color:#c9b6e8}}
+audio{{width:100%;margin-top:4px}} .credit{{font-size:12px;color:#a99fb8;margin-top:4px}} .credit a{{color:#c9b6e8}}
 .meta{{font-size:12px;color:#7d7390;margin-top:6px;text-transform:capitalize}} .empty{{padding:30px 18px;color:#a99fb8}}
 </style></head><body><div class="wrap"><div class="banner"></div><div class="prof"><img src="{avatar}" alt="">
 <h1>{html.escape(name)}</h1><div class="at">@{html.escape(name.lower())}_the_owl</div>
@@ -128,8 +140,9 @@ article{{display:flex;gap:12px;padding:14px 18px;border-bottom:1px solid #2e2638
             files = d / FILES_DIR
             files.mkdir(exist_ok=True)
             for p in self.d["posts"]:
-                if p.get("photo") and not (files / p["photo"]).exists() and (self.photos / p["photo"]).exists():
-                    shutil.copyfile(self.photos / p["photo"], files / p["photo"])
+                for f in (p.get("photo"), p.get("media")):
+                    if f and not (files / f).exists() and (self.photos / f).exists():
+                        shutil.copyfile(self.photos / f, files / f)
             out = self.page(lambda f: f"{FILES_DIR}/{f}", self.name or name, offline=True)
             (d / FILE_NAME).write_text(out, encoding="utf-8")
         except Exception as e:

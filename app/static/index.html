@@ -65,6 +65,14 @@
   .calsec { margin:8px 0; } .calsec ul { margin:4px 0; padding-left:16px; font-size:13px; } .calsec p { margin:4px 0; font-size:13px; }
   ul.plan { list-style:none; padding-left:4px; } ul.plan li.done { color:var(--dim); text-decoration:line-through; } ul.did { max-height:300px; overflow:auto; }
   #p-cal h4 { margin:10px 0 4px; color:var(--acc); }
+  .scrap { display:grid; grid-template-columns:1fr 1fr; gap:8px; } .spage { border:1px solid var(--line); border-radius:8px; padding:6px; font-size:12px; }
+  .spage img { width:100%; border-radius:6px; display:block; margin-bottom:4px; } .spage .ghost { font-size:11px; margin-top:4px; }
+  .showcard { position:fixed; right:24px; bottom:24px; width:340px; z-index:40; background:#221d2b; border:2px solid var(--acc); border-radius:12px; padding:12px; box-shadow:0 10px 40px #0008; animation:pop .4s; }
+  .showcard .sh { display:flex; justify-content:space-between; align-items:center; } .showcard .x { background:none; border:0; color:var(--dim); cursor:pointer; font-size:16px; }
+  .showcard .prev { margin:8px 0; text-align:center; } .showcard .prev img { max-width:100%; max-height:220px; image-rendering:pixelated; border-radius:6px; } .showcard audio { width:100%; }
+  @keyframes pop { from { transform:translateY(20px) scale(.95); opacity:0 } }
+  #showbtn { cursor:pointer; display:grid; place-items:center; }
+  .folderbox { border:1px dashed var(--acc); border-radius:8px; padding:8px; margin-bottom:10px; } .folderbox a { color:var(--acc); }
   .makeform { display:flex; gap:6px; margin-bottom:4px; } .makeform input { flex:1; }
   .req .item { color:var(--acc); }
   .req .st { font-size:12px; color:var(--dim); }
@@ -270,10 +278,10 @@
         <button data-t="life">Pip's life<span class="badge" id="reqn" style="display:none"></span></button>
         <button class="collapse" id="collapse" title="Hide this panel for a bigger view">⟩</button>
       </div>
-      <div class="sub" id="lifebar"><button data-t="log">life log</button><button data-t="req">requests<span class="badge" id="reqn2" style="display:none"></span></button><button data-t="hobbies">hobbies</button><button data-t="things">things</button><button data-t="cal">calendar</button><button data-t="diary">diary</button><button data-t="mem">memories</button></div>
+      <div class="sub" id="lifebar"><button data-t="log">life log</button><button data-t="req">requests<span class="badge" id="reqn2" style="display:none"></span></button><button data-t="hobbies">hobbies</button><button data-t="things">things</button><button data-t="scrap">scrapbook</button><button data-t="cal">calendar</button><button data-t="diary">diary</button><button data-t="mem">memories</button></div>
       <div class="pane on" id="p-chat">
         <div id="chatlog"></div>
-        <form id="chatform"><button type="button" class="ib" id="giftbtn" title="Give Pip a gift">🎁</button><input id="chatin" placeholder="say something…" autocomplete="off"><button class="go">say</button></form>
+        <form id="chatform"><button type="button" class="ib" id="giftbtn" title="Give Pip a gift">🎁</button><label class="ib" id="showbtn" title="Show Pip a picture for his scrapbook">📷<input type="file" accept="image/*" id="showfile" hidden></label><input id="chatin" placeholder="say something…" autocomplete="off"><button class="go">say</button></form>
       </div>
       <div class="pane" id="p-req"></div>
       <div class="pane" id="p-mem"></div>
@@ -281,6 +289,7 @@
       <div class="pane" id="p-things"></div>
       <div class="pane" id="p-hobbies"></div>
       <div class="pane" id="p-cal"></div>
+      <div class="pane" id="p-scrap"></div>
       <div class="pane" id="p-mail"></div>
       <div class="pane" id="p-log"></div>
       <div class="pane about" id="p-about"></div>
@@ -328,7 +337,7 @@ const R = {
     zones: [{x1: 1115, x2: 1400, y1: 630, y2: 785},   // side table + book pile
             {x1: 190, x2: 325, y1: 805, y2: 900}],    // food bowl
     spots: { eat: {x: 360, y: 884}, watch: {x: 521, y: 612}, read: {x: 1135, y: 512}, listen: {x: 1345, y: 530},
-             gaze: {x: 700, y: 505}, water: {x: 905, y: 505}, draw: {x: 1290, y: 846}, make: {x: 1290, y: 846}, sleep: {x: 720, y: 690} },
+             gaze: {x: 700, y: 505}, water: {x: 905, y: 505}, draw: {x: 1290, y: 846}, make: {x: 1290, y: 846}, compose: {x: 1290, y: 846}, practise: {x: 560, y: 700}, sleep: {x: 720, y: 690} },
     doors: { kitchen: {inside: {x: 1365, y: 905}, outside: {x: 1540, y: 905}},   // the kitchen is through the right-hand side
              garden:  {inside: {x: 720, y: 1020}, outside: {x: 720, y: 1180}} } },
   kitchen: { name: 'Kitchen', img: img('static/kitchen.webp'), w: 1536, h: 1024, scale: 2.2,
@@ -386,6 +395,89 @@ const isNight = () => S.time.hour >= 20 || S.time.hour < 7;
 const isDusk = () => S.time.hour >= 18 && S.time.hour < 20;
 function hash(s){ let h=0; for (const ch of s) h=(h*31+ch.charCodeAt(0))|0; return Math.abs(h); }
 function hue(s, l=60){ return `hsl(${hash(s)%360} 65% ${l}%)`; }
+// ---- little bursts of magic (our own small take on Effekseer-style particle effects, in 2D) ----
+// The server sends recent moments (learned something, finished a project, wrote a tune...); each one becomes a burst
+// around Pip if you're looking at his room. Plus a few that play on their own while he practises.
+const PARTS = [], FX_SEEN = new Set();
+const FXCOL = {sparkle: ['#fff6c2', '#f2c14e', '#ffffff', '#ffd98a'], magic: ['#c9a2ff', '#8fd3ff', '#fff3a8', '#ff9ad6'],
+               hearts: ['#ff6f91', '#ff9aa8', '#ffd1dc'], notes: ['#f2c14e', '#ffe7a3', '#ffffff']};
+function spawnFx(kind, x, y){
+  const cols = FXCOL[kind] || FXCOL.sparkle, R = Math.random;
+  if (kind === 'magic'){                                   // a rising spiral of light, with a flash
+    PARTS.push({k: 'flash', x, y: y - 40, life: 0, max: .6});
+    for (let i = 0; i < 70; i++) PARTS.push({k: 'spiral', x, y, a: i / 70 * Math.PI * 6, r: 10 + i * .9, vy: -60 - R() * 40,
+      life: -i * .012, max: 1.8 + R() * .6, col: cols[i % cols.length], s: 3 + R() * 3});
+  } else if (kind === 'notes'){
+    for (let i = 0; i < 5; i++) PARTS.push({k: 'note', x: x + (R() - .5) * 40, y: y - 20, vx: (R() - .5) * 30, vy: -50 - R() * 30,
+      life: -i * .25, max: 2.4, col: cols[i % cols.length], g: R() < .5 ? '♪' : '♫', sway: R() * 6});
+  } else if (kind === 'hearts'){
+    for (let i = 0; i < 9; i++) PARTS.push({k: 'heart', x: x + (R() - .5) * 50, y: y - 10, vx: (R() - .5) * 40, vy: -40 - R() * 50,
+      life: -i * .08, max: 1.8, col: cols[i % cols.length], s: 3 + Math.round(R() * 2)});
+  } else {                                                  // sparkle: a burst of twinkling stars
+    for (let i = 0; i < 32; i++){ const a = R() * Math.PI * 2, sp = 80 + R() * 160;
+      PARTS.push({k: 'star', x, y: y - 30, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60, life: 0, max: .9 + R() * .7,
+        col: cols[i % cols.length], s: 2 + R() * 4, tw: R() * 10}); }
+  }
+}
+let fxLast = performance.now(), notesNext = 0;
+function fxFrame(pip, view, t){
+  const now = performance.now(), dt = Math.min(.05, (now - fxLast) / 1000); fxLast = now;
+  for (const e of (S.fx || [])){
+    if (FX_SEEN.has(e.id)) continue; FX_SEEN.add(e.id);
+    if (pip && walker.room === view && Date.now() / 1000 - e.t < 30) spawnFx(e.kind, pip.cx, pip.top + 40);
+  }
+  if (pip && S.creature.action === 'practise' && walker.room === view && now > notesNext){ notesNext = now + 1800; spawnFx('notes', pip.cx, pip.top + 30); }
+  g.save();
+  for (let i = PARTS.length - 1; i >= 0; i--){
+    const p = PARTS[i]; p.life += dt;
+    if (p.life > p.max){ PARTS.splice(i, 1); continue; }
+    if (p.life < 0) continue;
+    const f = p.life / p.max, a = f < .15 ? f / .15 : 1 - (f - .15) / .85;
+    g.globalAlpha = Math.max(0, a);
+    if (p.k === 'flash'){ glow(p.x, p.y, 160 * (1 - f) + 40, `rgba(255,240,200,${.5 * (1 - f)})`); continue; }
+    if (p.k === 'spiral'){
+      const ang = p.a + p.life * 5, r = p.r * (1 - f * .5);
+      const x = p.x + Math.cos(ang) * r, y = p.y + p.vy * p.life - 20;
+      g.fillStyle = p.col; g.fillRect(x - p.s / 2, y - p.s / 2, p.s, p.s);
+      glow(x, y, 12, p.col + '66'); continue;
+    }
+    p.x += (p.vx || 0) * dt; p.y += p.vy * dt;
+    if (p.k === 'star'){ p.vy += 220 * dt; p.vx *= .97; const tw = .6 + .4 * Math.sin(p.life * 20 + p.tw), s = p.s * tw;
+      g.fillStyle = p.col; g.fillRect(p.x - s / 2, p.y - s * 1.5, s, s * 3); g.fillRect(p.x - s * 1.5, p.y - s / 2, s * 3, s); }
+    if (p.k === 'note'){ g.fillStyle = p.col; g.font = 'bold 34px monospace'; g.fillText(p.g, p.x + Math.sin(p.life * 3 + p.sway) * 12, p.y); }
+    if (p.k === 'heart'){ const s = p.s, x = Math.round(p.x), y = Math.round(p.y); g.fillStyle = p.col;
+      g.fillRect(x - 2 * s, y - s, 2 * s, s); g.fillRect(x + s * 0, y - s, 2 * s, s); g.fillRect(x - 2 * s, y, 4 * s, s);
+      g.fillRect(x - s, y + s, 2 * s, s); }
+  }
+  g.restore();
+  playPractice();
+}
+// while he practises you can hear him: the tune he's learning, with wrong notes and wobbly timing until he gets good
+const PIANO = {C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11};
+let practiceAt = 0;
+function pluck(freq, when, dur, vol){
+  const c = SND.ctx, o = c.createOscillator(), o2 = c.createOscillator(), gn = c.createGain();
+  o.type = 'triangle'; o2.type = 'sine'; o.frequency.value = freq; o2.frequency.value = freq * 2;
+  gn.gain.setValueAtTime(0, when); gn.gain.linearRampToValueAtTime(vol, when + .01); gn.gain.exponentialRampToValueAtTime(.0005, when + dur + .6);
+  o.connect(gn); o2.connect(gn); gn.connect(SND.out); o.start(when); o2.start(when); o.stop(when + dur + .7); o2.stop(when + dur + .7);
+}
+function playPractice(){
+  const m = S.music || {}, tune = m.practising;
+  if (!tune || !live() || walker.room !== view || !doingHere(S.creature, 'practise')) return;
+  if (performance.now() < practiceAt) return;
+  const skill = m.skill || 0, beat = 60 / (tune.tempo || 100) * (1.25 - skill / 400);
+  let when = SND.ctx.currentTime + .1, total = 0;
+  for (const [name, b] of tune.notes){
+    const n = name.slice(0, -1), oct = +name.slice(-1);
+    let midi = 12 * (oct + 1) + PIANO[n];
+    if (Math.random() < .35 * (1 - skill / 100)) midi += [-2, -1, 1, 2][Math.floor(Math.random() * 4)];   // oops
+    const d = b * beat * (1 + (Math.random() - .5) * .3 * (1 - skill / 100));
+    pluck(440 * Math.pow(2, (midi - 69) / 12), when, d, .05);
+    when += d; total += d;
+  }
+  practiceAt = performance.now() + (total + 4 + Math.random() * 4) * 1000;   // a little pause, then again
+}
+
 function glow(x, y, r, col, op='lighter'){
   if (r <= 0) return;
   g.save(); g.globalCompositeOperation = op;
@@ -977,6 +1069,7 @@ function frame(t){
         const pipBehind = walker.room === 'garden' && walker.y < 780 && walker.x > 880 && walker.x < 1040;
         drawGarden(t, c); if (!pipBehind) drawMailbox(); pip = drawSpriteFor(c, t); if (pipBehind) drawMailbox(); drawCampfire(t); lightGarden(t);
       }
+      fxFrame(pip, view, t);
       const age = Date.now()/1000 - (c.thought_at||0);
       if (pip && c.thought && age < 25 && !pip.asleep) bubble(c.thought, pip.cx, pip.top, Math.min(1, (25-age)/4) * walker.fade);
       drawHover(t);
@@ -1043,6 +1136,8 @@ function render(){
         <button class="yes" onclick="decide('${r.id}',true)">give it</button><button class="no" onclick="decide('${r.id}',false)">no</button></div>`:''}
       </div>`).join('') || `<p style="color:var(--dim)">No requests yet. ${S.name} will ask when it wants something.</p>`;
   }
+  showCard();
+  if (tab==='scrap'){ const k = (S.chat.slice(-1)[0] || {}).t; if (k !== lastScrapKey){ lastScrapKey = k; renderScrap(); } }
   if (tab==='hobbies'){ const k = ((S.memories || [])[0] || {}).t || 0; if (k !== lastHobKey){ lastHobKey = k; renderHobbies(); } }
   if (tab==='things'){ const k = S.objects.map(o => o.id + ((o.meta||{}).art||'')).join(); if (k !== lastObjKey){ lastObjKey = k; renderThings(); } }
   if (tab==='diary') document.getElementById('p-diary').innerHTML = S.diary.map(d=>
@@ -1467,8 +1562,8 @@ async function post(url, body){ const r = await fetch(url, {method:'POST', heade
 async function decide(id, approve){ const n = document.getElementById('n-'+id); await post('api/requests/'+id, {approve, note: n ? n.value : ''}); document.activeElement?.blur(); }
 
 // side panel: Chat, Mail and "Pip's life" (life log, requests, diary, memories), plus the gift form
-const LIFE = ['log', 'req', 'hobbies', 'things', 'cal', 'diary', 'mem'];
-let lastLife = 'log', lastObjKey = '', lastHobKey = -1;
+const LIFE = ['log', 'req', 'hobbies', 'things', 'scrap', 'cal', 'diary', 'mem'];
+let lastLife = 'log', lastObjKey = '', lastHobKey = -1, lastScrapKey = 0;
 function showTab(t){
   if (t === 'life') t = lastLife;
   if (LIFE.includes(t)) lastLife = t;
@@ -1483,6 +1578,57 @@ function showTab(t){
   if (t === 'things') renderThings();
   if (t === 'hobbies') renderHobbies();
   if (t === 'cal') renderCal();
+  if (t === 'scrap') renderScrap();
+}
+// showing Pip pictures: the 📷 button or his Show Pip folder. They go in his scrapbook.
+async function sendPicture(file, caption){
+  const rd = new FileReader();
+  rd.onload = async () => {
+    const r = await fetch('api/scrapbook', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({image: rd.result, caption})});
+    if (!r.ok) alert((await r.json()).detail || 'That picture didn\'t work.');
+    showTab('chat');
+  };
+  rd.readAsDataURL(file);
+}
+document.getElementById('showfile').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const cap = prompt(`What is it? (optional, but it helps ${S ? S.name : 'Pip'})`, '') ?? '';
+  sendPicture(f, cap); e.target.value = '';
+};
+async function renderScrap(){
+  const d = await (await fetch('api/scrapbook')).json(), el = document.getElementById('p-scrap');
+  el.innerHTML = `<p class="st">Pictures you've shown ${esc(S.name)}, with what he thought. Show him something with the 📷 button by the chat,
+      or drop pictures in his <b>Show Pip</b> folder${desk() ? ` <button class="ghost" onclick="desk().open_data_folder('Show Pip')">open it</button>` : `: <code>${esc(d.inbox)}</code>`}.
+      Your own file is never moved or changed.${d.online ? ` <b>He's using an online brain, so pictures you show him are sent to that service so he can see them.</b>` : ''}</p>
+    <div class="scrap">${d.pages.map(p => `<div class="spage"><img src="api/scrapbook/${p.id}.jpg" alt="">
+        <div class="st">${new Date(p.t * 1000).toLocaleDateString()}${p.caption ? ' · ' + esc(p.caption) : ''}</div>
+        ${p.saw ? `<div><b>He saw:</b> ${esc(p.saw)}</div>` : ''}${p.said ? `<div class="st">“${esc(p.said)}”</div>` : ''}
+        <button class="ghost" onclick="if(confirm('Take this picture out of his scrapbook?')) fetch('api/scrapbook/${p.id}', {method: 'DELETE'}).then(renderScrap)">remove</button></div>`).join('')
+      || `<p style="color:var(--dim)">Empty so far. Show him a photo of your pet, your garden, something you made…</p>`}</div>`;
+}
+// when he's made something new he can't wait to show you
+let showDismissed = '';
+document.body.insertAdjacentHTML('beforeend', '<div id="showcard" class="showcard" style="display:none"></div>');
+function showCard(){
+  const w = S.show, el = document.getElementById('showcard');
+  if (!w || w.id === showDismissed || document.getElementById('title-screen').classList.contains('on') || menuEl.classList.contains('on')){ el.style.display = 'none'; return; }
+  if (el.dataset.id === w.id && el.style.display !== 'none') return;
+  el.dataset.id = w.id;
+  const prev = w.kind === 'tune' ? `<audio controls src="${esc(w.url)}"></audio>` : w.kind === 'website' ? `<button class="go" onclick="openSite('${esc(w.url)}')">Open his website</button>`
+    : `<img src="${esc(w.url)}" alt="">`;
+  el.innerHTML = `<div class="sh"><b>${esc(S.name)} wants to show you something!</b><button class="x" onclick="dismissShow('')">✕</button></div>
+    <div class="st">${w.kind === 'tune' ? 'A tune he wrote' : w.kind === 'website' ? 'His website' : w.kind === 'drawing' ? 'A drawing' : 'Something he made'}: <b>${esc(w.title)}</b>${w.text ? ' · ' + esc(w.text) : ''}</div>
+    <div class="prev">${prev}</div>
+    <div class="row"><button class="go" onclick="dismissShow('I love it!')">I love it!</button><button class="ghost" onclick="dismissShow('that\'s nice')">Nice!</button>
+      <button class="ghost" onclick="saveShow('${w.id}')">Save to my Downloads</button></div><p class="st" id="showmsg">It's also kept in his Pip's Things folder.</p>`;
+  el.style.display = '';
+}
+async function dismissShow(reaction){ const id = S.show && S.show.id; showDismissed = id; document.getElementById('showcard').style.display = 'none';
+  if (id) await post('api/show/' + id, {reaction}); }
+async function saveShow(id){
+  const d = await post(`api/show/${id}/download`, {});
+  if (d.url){ const a = document.createElement('a'); a.href = d.url; a.download = ''; a.click(); }
+  document.getElementById('showmsg').textContent = d.saved ? `Saved: ${d.saved}` : d.url ? 'Downloading…' : (d.detail || 'Couldn\'t save it.');
 }
 // his calendar: a month of his life, and each day's plan, what he did, his diary and his posts
 let calMonth = '', calDay = '';
@@ -1553,7 +1699,12 @@ async function renderThings(){
           <button class="ghost" onclick="copyThingPrompt(this)" data-p="${esc(t.prompt)}">copy prompt</button>
           <label class="ghost upl">upload picture<input type="file" accept="image/*" onchange="uploadThing('${t.id}', this)" hidden></label>
         </div></div></div>`;
-  el.innerHTML = `<form id="makeform" class="makeform"><input id="makewish" placeholder="ask ${esc(S.name)} to make something… (or leave empty)" maxlength="80"><button class="go">make</button></form>
+  const pt = await (await fetch('api/pipthings')).json();
+  const folder = `<div class="folderbox"><b>📁 Pip's Things</b> <span class="st">· everything he's made: drawings, tunes, websites (${pt.items.length})</span>
+      <div class="row">${desk() ? `<button class="ghost" onclick="desk().open_data_folder('Pip\'s Things')">Open the folder</button>
+        <button class="ghost" onclick="post('api/shortcuts', {}).then(d => alertMsg(d.made ? 'Shortcuts to Pip\'s Things and Show Pip are in your Downloads folder.' : (d.detail || '')))">Add shortcuts to my Downloads</button>` : `<code>${esc(pt.folder)}</code>`}</div>
+      ${pt.items.slice(0, 6).map(i => `<div class="st">${i.kind === 'tune' ? '🎵' : i.kind === 'website' ? '🌐' : '🎨'} <a href="${esc(i.url)}" target="_blank">${esc(i.title)}</a> · ${new Date(i.t * 1000).toLocaleDateString()}</div>`).join('')}</div>`;
+  el.innerHTML = folder + `<form id="makeform" class="makeform"><input id="makewish" placeholder="ask ${esc(S.name)} to make something… (or leave empty)" maxlength="80"><button class="go">make</button></form>
     <p class="st" id="makemsg">${esc(S.name)} also makes things on his own now and then. The prompt works in ChatGPT, Gemini or any image AI: upload what it gives you and it's turned into pixel art to match.</p>
     ${d.things.map(card).join('') || `<p style="color:var(--dim)">Nothing yet.</p>`}`;
   document.getElementById('makeform').onsubmit = async e => { e.preventDefault();

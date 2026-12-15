@@ -19,7 +19,7 @@ GRANTABLE = ("food", "book", "toy", "plant", "lamp", "decoration")
 BLOCKED = {(9, 4), (10, 4), (11, 4), (1, 5), (2, 5)}
 ROOMS = ("living", "kitchen", "garden")
 ROOM_NAMES = {"living": "living room", "kitchen": "kitchen", "garden": "garden"}
-LIVING_ACTIONS = {"read", "gaze", "water", "draw", "make", "research", "website", "watch", "listen", "sleep", "play", "admire"}
+LIVING_ACTIONS = {"read", "gaze", "water", "draw", "make", "research", "website", "practise", "compose", "watch", "listen", "sleep", "play", "admire"}
 DISHES = ["a little vegetable soup", "pancakes", "toast with honey from the bees", "a berry crumble",
           "a tiny omelette", "porridge with sunflower seeds", "roast carrots from the garden"]
 GOING = {"cook": "heading to the stove", "coffee": "going to make a coffee", "fridge": "off to the fridge",
@@ -29,7 +29,7 @@ GOING = {"cook": "heading to the stove", "coffee": "going to make a coffee", "fr
          "eat": "going for a snack", "read": "going to read", "gaze": "going to the window",
          "water": "going to water the plant", "draw": "going to draw", "play": "going to play",
          "admire": "going to look at something", "sleep": "getting ready for bed", "wander": "pottering about",
-         "watch": "going to watch TV", "make": "going to make something", "research": "off to look something up", "website": "going to work on my website", "visit": "on the way",
+         "watch": "going to watch TV", "make": "going to make something", "practise": "getting the ukulele out", "compose": "going to write a tune", "research": "off to look something up", "website": "going to work on my website", "visit": "on the way",
          "rake": "going to rake the leaves", "mail": "going to check the mailbox", "plant": "going to plant some seeds", "cocoa": "going to make a hot cocoa", "listen": "going to put a record on", "think": "thinking", "chat": "chatting with you"}
 
 ACTIONS = {
@@ -38,6 +38,8 @@ ACTIONS = {
     "gaze":   dict(kinds=("window",), dur=90, fx={"fun": 8, "social": 3}, label="looking out of the window"),
     "water":  dict(kinds=("plant",), dur=20, fx={"fun": 5}, label="watering"),
     "draw":   dict(kinds=("desk",), dur=240, fx={"fun": 25, "energy": -3}, label="drawing"),
+    "practise": dict(kinds=(), dur=1500, fx={"fun": 14, "energy": -2}, label="practising his ukulele"),
+    "compose":  dict(kinds=("desk",), dur=2400, fx={"fun": 26, "energy": -4}, label="writing a tune of his own"),
     "research": dict(kinds=("desk",), dur=3600, fx={"fun": 22, "energy": -3}, label="looking into one of his hobbies"),
     "website":  dict(kinds=("desk",), dur=720, fx={"fun": 28, "energy": -6}, label="working on his website"),
     "make":   dict(kinds=("desk",), dur=360, fx={"fun": 30, "energy": -5}, label="making something"),
@@ -207,6 +209,10 @@ class World:
             except Exception:
                 pass
 
+    def fx(self, kind):
+        """A little burst of magic on screen: sparkles, notes, hearts..."""
+        self.fx_events = (getattr(self, "fx_events", []) + [{"id": uuid.uuid4().hex[:6], "kind": kind, "t": time.time()}])[-8:]
+
     def say(self, thought):
         if thought:
             self.c["thought"] = thought[:200]
@@ -315,6 +321,11 @@ class World:
             return False  # stays in when it's raining, snowing or stormy (but nips out for the post)
         if a == "mail":
             return self.mail_waiting
+        if a == "practise":
+            return 9 <= h < 21 and time.time() - self.s["meta"].get("last_practise", 0) > 3 * 3600 / CFG.TIME_SCALE
+        if a == "compose":   # once he's got the hang of it, a new tune every day or two
+            return 9 <= h < 22 and self.s["meta"].get("music_skill", 0) >= 15 and \
+                time.time() - self.s["meta"].get("last_compose", 0) > 20 * 3600 / CFG.TIME_SCALE
         if a == "research":   # his hobbies need his brain; a couple of sessions a day on his own
             # with a project on the go he goes back to it many times a day (hour-long sessions); without one,
             # he looks for something new a couple of times a day
@@ -402,6 +413,8 @@ class World:
                 "read": 20 + (100 - n["fun"]) * (0.6 if opt["desc"].startswith("read a book") else 0.25),
                 "draw": (100 - n["fun"]) * 0.7,
                 "make": 10 + (100 - n["fun"]) * 0.5,
+                "practise": 24 + (100 - n["fun"]) * 0.4,
+                "compose": 40 + (100 - n["fun"]) * 0.5,
                 "research": (70 if getattr(self, "hobby_focus", False) else 25) + (100 - n["fun"]) * 0.6,
                 "website": 30 + (100 - n["fun"]) * 0.5,
                 "play": (100 - n["fun"]) * 0.9,
@@ -519,6 +532,18 @@ class World:
             o["meta"].setdefault("drawings", []).append({"t": time.time(), "title": idea})
             self.remember(f"drew {idea}")
             self.signals.append(("drew", idea))
+        elif a == "practise":
+            from .music import practise
+            m = self.s["meta"]
+            before = m.get("music_skill", 0.0)
+            m["music_skill"] = practise(before)
+            m["last_practise"] = time.time()
+            tune = (m.get("tunes") or [{}])[-1].get("title", "Twinkle, Twinkle, Little Star")
+            self.remember(f"practised \"{tune}\" on my ukulele" + (" (getting better!)" if int(m["music_skill"]) // 10 > int(before) // 10 else ""))
+            self.fx("notes")
+        elif a == "compose":
+            self.s["meta"]["last_compose"] = time.time()
+            self.signals.append(("compose", None))
         elif a in ("research", "website"):
             self.s["meta"]["last_" + a] = time.time()
             self.signals.append((a, act.get("wish")))
@@ -781,6 +806,9 @@ class World:
                          "label": label or "idle", "mood": self.mood()},
             "objects": self.s["objects"], "food": self.food(),
             "requests": list(reversed(self.s["requests"][-20:])),
+            "fx": [e for e in getattr(self, "fx_events", []) if time.time() - e["t"] < 60],
+            "music": {"skill": round(self.s["meta"].get("music_skill", 0.0), 1),
+                      "tune": (self.s["meta"].get("tunes") or [None])[-1]},
             "chat": self.s["chat"][-60:], "diary": list(reversed(self.s["diary"][-14:])),
             "memories": list(reversed(self.s["memories"][-40:])),
             "time": {"hour": d.hour, "minute": d.minute, "text": d.strftime("%a %H:%M"), "night": self.is_night()},
