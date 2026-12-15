@@ -308,8 +308,12 @@ class Brain:
                f"- You can't look things up online (that's switched off in Settings). If they ask, say so kindly.\n")
             + f"- Only ask for something (a book, a toy, food...) if it fits the conversation. If you do, end with "
             f"a line exactly like: WANT: <food|book|toy|plant|lamp|decoration> | <the specific thing>\n\n"
-            + (f"- THEY JUST ASKED YOU TO {doing.upper()}. You're doing it right now. Say yes happily in a few words "
-               f"(you can mention you're on your way). Don't add a DO line.\n" if doing else "")
+            + ((f"- THEY JUST ASKED YOU TO {doing.split(' later (not right now:')[0].upper()}, and you've decided to do it a little "
+                f"later instead, for this reason: {doing.split('later (not right now:')[1].split(' Say so kindly')[0]} Tell them "
+                f"warmly in your own words and promise you'll do it after. Don't add a DO line.\n")
+               if doing and "later (not right now:" in doing else
+               (f"- THEY JUST ASKED YOU TO {doing.upper()}. You're doing it right now. Say yes happily in a few words "
+                f"(you can mention you're on your way). Don't add a DO line.\n" if doing else ""))
             + f"- You have hobbies, and you've really looked into them (see YOUR HOBBIES below). When the chat touches one, "
             f"share what you found with genuine excitement, and say where you read it. If {CFG.OWNER_NAME} says something "
             f"about one of your hobbies that doesn't match what you found, gently mention it, as a friend would: "

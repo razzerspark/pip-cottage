@@ -27,6 +27,8 @@ from .lifecal import LifeCalendar
 from .showcase import Showcase
 from .scrapbook import Scrapbook
 from . import music
+from .inner import InnerLife, night, WORDS
+from .world import ACTIONS
 from .memory import ChatLog, Notes, Store
 from .world import GRANTABLE, World
 
@@ -66,6 +68,7 @@ def reload_life():
     calendar.d = LifeCalendar(calendar.path, store).d
     showcase.d = Showcase(CFG.DATA_DIR, store).d
     scrapbook.d = Scrapbook(CFG.DATA_DIR, store).d
+    inner.d = InnerLife(inner.path, store).d
     export = timeline.export_dir
     fresh_tl = Timeline(CFG.DATA_DIR / "timeline.json", store, CFG.DATA_DIR / "timeline_photos")
     timeline.d = fresh_tl.d
@@ -119,6 +122,7 @@ hobbies = Hobbies(CFG.DATA_DIR / "hobbies.json", store, CFG.DATA_DIR / "sites")
 calendar = LifeCalendar(CFG.DATA_DIR / "calendar.json", store)
 showcase = Showcase(CFG.DATA_DIR, store)
 scrapbook = Scrapbook(CFG.DATA_DIR, store)
+inner = InnerLife(CFG.DATA_DIR / "inner.json", store)
 notes = Notes(store)
 _summarizing = False
 brain: Brain = None  # created at startup
@@ -126,7 +130,7 @@ PREFS_PATH = CFG.DATA_DIR / "prefs.json"
 PREF_DEFAULTS = {"creature_name": "", "owner_name": "", "chatterbox": False, "web_lookup": False, "describe_actions": False, "fullscreen": False, "window": "1180x760",
                  "quality": "medium", "update_check": True, "start_with_windows": False, "tray": False,
                  "sound": True, "volume": 60, "mute_background": True, "season": "auto",
-                 "pip_draws": True, "hobby_web": False, "image_engine": "off", "image_url": "", "image_key": "", "image_model": ""}
+                 "pip_draws": True, "hobby_web": False, "own_mind": False, "image_engine": "off", "image_url": "", "image_key": "", "image_model": ""}
 update_state = {"check": None, "checked_at": 0, "installing": False, "progress": [0, 0], "error": "", "ready": ""}
 
 
@@ -234,6 +238,7 @@ async def read_mail():
                                               f"post from {name}! I love getting post."])
         l["read_by_pip"], l["reaction"] = True, reaction[:200]
         world.remember(f"read a {l['kind']} from {name}. {reaction}")
+        inner.emit("letter_from_owner" if l["from"] == "owner" else "letter_read", f"read a {l['kind']} from {name}", who=name)
         world.say(reaction)
         if l["from"] == "owner":
             pending_replies.append((time.time() + random.uniform(60, 180), l["id"]))
@@ -320,6 +325,8 @@ async def handle_signal(kind, arg):
         await drew(arg)
     elif kind == "compose":
         await do_compose()
+    elif kind == "reminisce":
+        await do_reminisce()
     elif kind == "diary":
         start = time.time() - 18 * 3600
         mems = [m["text"] for m in world.s["memories"] if m["t"] > start][-30:]
@@ -428,6 +435,22 @@ async def life_loop():
         now = time.time()
         world.brain_on = CFG.LLM_ENABLED and brain.connected and brain.spare()
         world.site_ready = site_ready()
+        if now - _inner_check[0] > 60:
+            hrs = (now - _inner_check[0]) / 3600 * CFG.TIME_SCALE if _inner_check[0] else 0
+            _inner_check[0] = now
+            inner.tick(world.c["needs"], min(hrs, 2))
+            inner.owner = CFG.OWNER_NAME
+            world.has_memories = bool(inner.d["milestones"])
+            inner.season_seen(world.season()[0])
+            inner.check_dates(world.s.get("created", now))
+            act = world.c["action"]
+            night_key = time.strftime("%Y-%m-%d", time.localtime(now - 12 * 3600))
+            if act and act["type"] == "sleep" and act["phase"] == "do" and inner.d.get("night") != night_key \
+                    and random.random() < 0.08:
+                inner.d["night"] = night_key
+                asyncio.create_task(dream_night())
+            if random.random() < 1 / 60:
+                inspired()
         if now - _inbox_check[0] > 20:
             _inbox_check[0] = now
             try:
@@ -477,7 +500,14 @@ async def lifespan(app):
     brain.surroundings = world.context
     world.extra_context = life_news
     world.on_remember = on_remember
+    world.on_finish = on_finish
+    world.weight_hook = inner.pull
+    world.consent = consent
+    inner.owner = CFG.OWNER_NAME
     world.load()
+    gap = time.time() - world.s["meta"].get("last_tick", time.time())
+    if gap > 6 * 3600 and len(world.s["memories"]) > 1:
+        catch_up(gap)
     _s = load_prefs().get("season", "auto")
     world.season_override = None if _s == "auto" else _s
     apply_names(load_prefs())
@@ -620,6 +650,22 @@ async def wipe(body: WipeIn):
     return {"ok": True, "quit": False}
 
 
+@app.get("/api/inner")
+async def get_inner():
+    d = inner.public()
+    d["month"] = inner.month_counts(time.strftime("%Y-%m"))
+    d["owner"] = CFG.OWNER_NAME
+    return d
+
+
+@app.post("/api/away/seen")
+async def away_seen():
+    if inner.d.get("away"):
+        inner.d["away"]["seen"] = True
+        inner.save()
+    return {"ok": True}
+
+
 @app.get("/api/calendar")
 async def get_calendar(month: str = ""):
     ym = month if re.fullmatch(r"\d{4}-\d{2}", month or "") else time.strftime("%Y-%m")
@@ -693,6 +739,7 @@ async def show_seen(iid: str, body: ShowIn):
         raise HTTPException(404, "not found")
     if body.reaction:
         world.remember(f"showed {CFG.OWNER_NAME} my {i['title']} and they said: {body.reaction}")
+        inner.emit("owner_loved" if "love" in body.reaction.lower() else "owner_liked", f"{CFG.OWNER_NAME} said \"{body.reaction}\" about my {i['title']}", title=i["title"])
         world.c["needs"]["social"] = min(100, world.c["needs"]["social"] + 12)
         world.fx("hearts")
     return {"ok": True}
@@ -791,6 +838,9 @@ async def state():
     s["setup"] = engine.public() if engine else None
     s["mail"] = {"unread_pip": len(mailbox.unread_for_pip()), "unread_owner": len(mailbox.unread_for_owner())}
     s["timeline"] = {"want_photo": timeline.wanting_photo(), "posts": len(timeline.d["posts"])}
+    s["feeling"] = inner.mood_line()
+    a = inner.d.get("away")
+    s["away"] = a if a and not a.get("seen") else None
     w = showcase.waiting()
     s["show"] = {**w, "url": f"api/pipthings/{w['id']}"} if w else None
     s["music"]["practising"] = practise_tune() if world.c["action"] and world.c["action"]["type"] == "practise" else None
@@ -837,6 +887,7 @@ async def make_thing(wish=None):
                 "description": wish or dsc, "said": ""}
     o = world.add_made(item, wish)
     world.say(item.get("said") or f"ta-da! I made {item['name']}!")
+    inner.emit("made_thing", f"made {item['name']}", name=item["name"])
     world.remember(f"made {item['name']} myself" + (f" because {CFG.OWNER_NAME} asked" if wish else "")
                    + f": {item['description']}")
     timeline_event(f"made {item['name']}", item["description"])
@@ -868,6 +919,7 @@ async def do_research(topic=None):
                 return
             hobbies.focus(i)
             world.remember(f"started a new project: really getting into {i['topic']} ({i['why']})")
+            inner.emit("project_started", f"got into {i['topic']}", topic=i["topic"])
             timeline_event(f"started getting into {i['topic']}", i["why"])
     if not i["plan"]:
         await hobbies.make_plan(brain, i)
@@ -877,6 +929,7 @@ async def do_research(topic=None):
             world.remember(f"I feel like I've genuinely learnt everything I wanted to about {i['topic']}, after "
                            f"{i['hours']:g} hours over {len(i['days'])} days. so proud!")
             world.say(f"I think I really understand {i['topic']} now!")
+            inner.emit("project_finished", f"finished my {i['topic']} project", topic=i["topic"])
             timeline_event(f"finished his big {i['topic']} project", f"{i['hours']:g} hours over {len(i['days'])} days")
             world.fx("magic")
             return
@@ -892,6 +945,7 @@ async def do_research(topic=None):
         return
     where = f" (from {sources[0]['title']})" if sources else " (from what I already knew)"
     world.remember(f"spent an hour on my {i['topic']} project, looking into \"{q}\": {facts[0]}{where}")
+    inner.emit("learned", f"learned about {i['topic']}", topic=i["topic"], hours=1.0)
     world.say(random.choice([f"ooh! did you know? {facts[0]}", f"{i['topic']} is SO interesting",
                              f"another hour on {i['topic']}. I'm getting somewhere!"]))
     timeline_event(f"learned about {i['topic']}", facts[0])
@@ -957,6 +1011,7 @@ async def do_website(topic=None):
         world.remember(f"{'made a website' if first else 'worked on my website'} about {i['topic']}: \"{site['title']}\"")
         world.say(f"my {i['topic']} website is {'up' if first else 'even better now'}! come and look!")
         world.fx("magic")
+        inner.emit("website", f"{'made' if first else 'updated'} my website about {i['topic']}", topic=i["topic"])
         showcase.add("website", site["title"], "site", src=hobbies.sites / site["slug"], text=f"my website about {i['topic']}")
         timeline_event(f"{'made' if first else 'updated'} his website about {i['topic']}", site["title"])
 
@@ -980,6 +1035,7 @@ def on_remember(text):
 _planning = False
 _plan_check = [0.0]
 _inbox_check = [0.0]
+_inner_check = [0.0]
 
 
 async def plan_day():
@@ -1018,6 +1074,7 @@ async def do_compose():
                        world.season()[0], "living", data, "wav", kind="tune")
     world.remember(f"wrote my own tune on the ukulele, called \"{tune['title']}\"" + (f" ({tune['about']})" if tune.get("about") else ""))
     world.say(f"I wrote a tune! \"{tune['title']}\" ♪")
+    inner.emit("tune_written", f"wrote \"{tune['title']}\"", title=tune["title"])
     world.fx("notes")
 
 
@@ -1048,6 +1105,7 @@ async def look_at(page):
     world.s["chat"].append({"t": time.time(), "who": "creature", "text": said, "scrap": page["id"]})
     chatlog.append("creature", said)
     world.remember(f"{CFG.OWNER_NAME} showed me a picture for my scrapbook: {cap or saw or 'something I could not quite see'}")
+    inner.emit("photo_shown", f"{CFG.OWNER_NAME} showed me {cap or saw or 'a picture'}", caption=cap or saw or "a picture")
     world.say(said[:120])
     world.fx("hearts")
 
@@ -1077,6 +1135,164 @@ def make_shortcuts():
     return made
 
 
+ACTION_EVENTS = {"cook": "cooked", "read": "read_book", "watch": "watched", "listen": "listened", "draw": "drew",
+                 "campfire": "campfire", "stargaze": "stargazed", "practise": "practised"}
+_last_chat_event = [0.0]
+
+
+def on_finish(a, detail):
+    """Every activity he finishes goes into his inner life (feelings, favourites, real counts)."""
+    if a in ("chat", "think", "wander", "visit"):
+        return
+    season = detail.get("season")
+    if a == "tend" and detail.get("harvest"):
+        inner.emit("harvest", "harvested the vegetables from my own garden", season=season)
+    elif a == "tend" and detail.get("veg"):
+        inner.emit("picked_veg", f"picked {detail['veg']}", name=detail["veg"], season=season)
+    elif a in ("coffee", "cocoa"):
+        inner.emit("drink", f"made a {a}", name="hot cocoa" if a == "cocoa" else "coffee", season=season)
+    elif a == "draw":
+        idea = next((d["title"] for o in world.objs("desk")[:1] for d in o["meta"].get("drawings", [])[-1:]), "")
+        inner.emit("drew", f"drew {idea}", idea=idea, season=season)
+    elif a == "sleep":
+        woke_up()
+    else:
+        inner.emit(ACTION_EVENTS.get(a, a), detail.get("title") or detail.get("name") or "", season=season,
+                   title=detail.get("title"), name=detail.get("name"))
+
+
+def consent(a, act):
+    """'A mind of his own' (a setting, off by default): sometimes he'd rather do it a bit later, and says why.
+    Whatever he puts off, he does later by himself. Eating and sleeping are never put off."""
+    if not load_prefs().get("own_mind") or a in ("sleep", "eat", "dine", "fridge", "chat", "mail"):
+        return None
+    n = world.c["needs"]
+    if time.time() - world.just_woken < 300 and n["energy"] < 40:
+        return random.choice(["*yawns* mm... I'm so sleepy. can I do that in the morning? I promise I will.",
+                              "five more minutes... I'll do it first thing when I'm properly awake, okay?"])
+    if act and act.get("phase") == "do" and act["type"] in ("make", "compose", "research", "website", "practise", "cook", "draw") \
+            and act["type"] != a and act.get("ends_at", 0) - time.time() > 0.25 * ACTIONS[act["type"]]["dur"] / CFG.TIME_SCALE:
+        busy = {"make": "making something", "compose": "writing a tune", "research": "my research", "website": "my website",
+                "practise": "practising my ukulele", "cook": "cooking", "draw": "a drawing"}[act["type"]]
+        return random.choice([f"ooh, I'm right in the middle of {busy}. can I finish first? I'll do it straight after!",
+                              f"can it wait a little bit? I'm halfway through {busy}. I'll do it right after!"])
+    if n["energy"] < 18 and a in ("practise", "research", "website", "compose", "make", "rake", "plant", "tend", "campfire"):
+        return "I'm really worn out... can I have a little rest first? I'll do it after, I promise."
+    return None
+
+
+def woke_up():
+    """Morning: if he dreamt, he remembers it, tells you, and sometimes shares or draws it (always as a dream)."""
+    dream = next((d for d in reversed(inner.d["dreams"]) if not d["told"]), None)
+    if not dream or time.time() - dream["t"] > 16 * 3600:
+        inner.emit("woke", "woke up")
+        return
+    dream["told"] = True
+    inner.save()
+    inner.emit("dreamt", f"dreamt: {dream['dream'][:120]}")
+    world.s["memories"].append({"t": time.time(), "text": f"woke up remembering a dream (only a dream, not real): {dream['dream']}"})
+    world.say("I had such a funny dream... " + dream["dream"][:110])
+    r = random.random()
+    if r < 0.3:
+        timeline.name = CFG.CREATURE_NAME
+        timeline.add(f"Had a dream last night: {dream['dream'][:220]} (only a dream!)", world.season()[0], "living", want_photo=False)
+    elif r < 0.5:
+        asyncio.create_task(draw_dream(dream))
+
+
+async def draw_dream(dream):
+    if not brain.spare():
+        return
+    png = await crafts.pip_draws(brain, {"name": f"my dream: {dream['title']}", "description": dream["dream"][:200]})
+    if png:
+        art = crafts.on_paper(png)
+        showcase.add("drawing", f"dream - {dream['title']}", "png", data=art, text="a drawing of a dream I had")
+        world.fx("sparkle")
+
+
+_dreaming = [False]
+
+
+async def dream_night():
+    """While he's asleep: once a night he thinks the day over, maybe dreams, and now and then thinks about who he's become."""
+    if _dreaming[0]:
+        return
+    _dreaming[0] = True
+    try:
+        start = time.time() - 20 * 3600
+        today = "; ".join(m["text"] for m in world.s["memories"] if m["t"] > start)[-1200:]
+        cur = hobbies.current()
+        await night(inner, brain, today, cur["topic"] if cur else None)
+        if await inner.write_up(brain, brain.soul, today[-600:]):
+            world.s["memories"].append({"t": time.time(), "text": "thought about who I'm becoming while I slept"})
+    finally:
+        _dreaming[0] = False
+
+
+async def do_reminisce():
+    """He looks back on a moment that mattered: rereads a letter, an old tune, a scrapbook page."""
+    m = inner.to_remember()
+    if not m:
+        world.say("hm, just pottering through my old things.")
+        return
+    when = time.strftime("%d %B", time.localtime(m["t"]))
+    world.remember(f"looked back on {m['text']} ({when}) and felt all warm")
+    inner.emit("reminisced", f"remembered {m['text']}")
+    world.say(random.choice([f"remember {m['text']}? ...", f"I was just thinking about {m['text']}.", f"oh, {m['text']}. lovely."]))
+    if random.random() < 0.25:
+        text = ""
+        if brain.connected and brain.spare():
+            try:
+                text = (await brain._call(f"You were looking back on an old memory: {m['text']} (from {when}). Write a short, "
+                                          f"warm post about remembering it (under 200 characters). It's a memory, not something "
+                                          f"happening now. No hashtags.", json_mode=False, max_tokens=80)).strip().strip('"')
+            except Exception:
+                text = ""
+        timeline.name = CFG.CREATURE_NAME
+        timeline.add(text or f"Found myself thinking about {m['text']} today. Back in {when}. Still makes me smile.",
+                     world.season()[0], world.c.get("room", "living"), want_photo=False)
+
+
+def inspired():
+    """Sometimes a strong feeling changes his plans for the day, like a person's would."""
+    top = inner.feelings(1, floor=60)
+    if not top or random.random() > 0.35 or not calendar.today()["plan"]:
+        return
+    cur = hobbies.current()
+    idea = {"creativity": "make something new (I'm bursting with ideas!)", "curiosity": "read up on something I'm curious about",
+            "motivation": f"put extra time into my {cur['topic']} project" if cur else "get something finished",
+            "nostalgia": "look through my old letters", "excitement": "write a happy little tune"}.get(top[0][0])
+    plan = calendar.today()["plan"]
+    if idea and all(idea != p["what"] for p in plan):
+        plan.append({"what": idea, "done": False, "inspired": True})
+        calendar.save()
+        world.remember(f"changed my plans today: felt {WORDS[top[0][0]]}, so I'm going to {idea}")
+
+
+def catch_up(gap):
+    """The app was closed for a while: a short, clearly labelled catch-up, not a pretend replay of every hour."""
+    days = gap / 86400
+    lines = []
+    for _ in range(min(2, int(days // 2) + (1 if days >= 1 else 0))):
+        c = mailbox.pick_sender()
+        if c:
+            kind = "postcard" if c.get("postcards") else "letter"
+            mailbox.add(c["id"], "pip", fallback_letter(c, world.season()[0]), kind=kind,
+                        place=random.choice(PLACES) if kind == "postcard" else None)
+            lines.append(f"a {kind} from {c['name']} arrived in the mailbox")
+    cur = hobbies.current()
+    if cur and days >= 1:
+        n = min(3, int(days))
+        cur["hours"] = round(cur["hours"] + n * 0.5, 1)
+        hobbies.save()
+        lines.append(f"he pottered on his {cur['topic']} project a few times")
+    lines.append(random.choice(["he read a lot", "he tended the garden", "he slept a lot and ate well", "he kept the cottage cosy"]))
+    away = {"t": time.time(), "days": round(days, 1), "lines": lines, "seen": False}
+    inner.d["away"] = away
+    inner.save()
+    world.remember(f"(a short simulated catch-up, because the app was closed for {days:.0f} days) " + "; ".join(lines))
+
+
 def life_news():
     """The post, his timeline: things in his life outside the cottage walls."""
     out = []
@@ -1086,6 +1302,7 @@ def life_news():
     mine = [l for l in mailbox.d["letters"] if l["from"] != "pip" and l.get("read")][-2:]
     for l in mine:
         out.append(f"You recently read a letter from {l.get('from_name', l['from'])}.")
+    out.append(inner.block())
     out.append(hobbies.block())
     out.append(calendar.plan_line())
     out.append(scrapbook.block(CFG.OWNER_NAME))
@@ -1132,12 +1349,18 @@ async def chat(body: ChatIn):
     asleep = bool(act and act["type"] == "sleep" and act["phase"] == "do")
     if asleep:  # talking to him wakes him up, like it would
         world.c["action"] = None
+        world.just_woken = time.time()
         world.remember(f"woke up because {CFG.OWNER_NAME} was talking to me.")
+    if time.time() - _last_chat_event[0] > 600:   # a chat with you warms him up (counted once per conversation-ish)
+        _last_chat_event[0] = time.time()
+        inner.emit("owner_chat", f"chatted with {CFG.OWNER_NAME}")
     world.start_chatting()
     # "go to the garden", "watch some TV": he does it straight away, without waiting on the brain
     asked = intent.parse(text, CFG.CREATURE_NAME, body.view if body.view in ("living", "kitchen", "garden") else None)
     asked_reply = world.command(asked) if asked else None
     doing = doing_text(asked) if asked_reply else None
+    if asked_reply and world.last_deferred:   # a mind of his own: he'll do it later, and says so kindly
+        doing = f"{doing} later (not right now: {world.last_deferred} Say so kindly in your own words; you WILL do it after)"
     topic = None if asked else intent.learn_wish(text, CFG.CREATURE_NAME)
     if topic is not None and world.command("research", wish=topic or None):
         asked, doing, asked_reply = "research", f"look into {topic or 'it'} for them (you're curious now too)", "ok"
@@ -1304,6 +1527,10 @@ async def decide_request(rid: str, body: DecisionIn):
     r = world.resolve(rid, body.approve, body.note)
     if not r:
         raise HTTPException(404, "no such pending request")
+    if r["status"] == "approved":
+        inner.emit("gift", f"{CFG.OWNER_NAME} gave me {r['item']}", item=r["item"])
+    else:
+        inner.emit("request_denied", f"{CFG.OWNER_NAME} said no to {r['item']}")
     world.save()
     # a present with no picture of its own: if an image AI is set up, it draws one
     if r["status"] == "approved" and r["kind"] in ("toy", "plant", "lamp", "decoration") \
@@ -1319,6 +1546,7 @@ async def gift(body: GiftIn):
     if body.kind not in GRANTABLE or not body.name.strip():
         raise HTTPException(400, f"kind must be one of {GRANTABLE}")
     world.gift(body.kind, body.name.strip()[:60])
+    inner.emit("gift", f"{CFG.OWNER_NAME} surprised me with {body.name.strip()[:60]}", item=body.name.strip()[:60])
     world.save()
     return {"ok": True}
 
@@ -1380,6 +1608,7 @@ class SettingsIn(BaseModel):
     season: str | None = None
     pip_draws: bool | None = None
     hobby_web: bool | None = None
+    own_mind: bool | None = None
     image_engine: str | None = None
     image_url: str | None = None
     image_key: str | None = None

@@ -73,6 +73,11 @@
   @keyframes pop { from { transform:translateY(20px) scale(.95); opacity:0 } }
   #showbtn { cursor:pointer; display:grid; place-items:center; }
   .folderbox { border:1px dashed var(--acc); border-radius:8px; padding:8px; margin-bottom:10px; } .folderbox a { color:var(--acc); }
+  .feel { margin:4px 0 8px; } .feel span { font-size:13px; } .feel .bar { height:5px; background:rgba(255,255,255,.08); border-radius:3px; margin:3px 0; }
+  .feel .bar i { display:block; height:100%; background:#ff9aa8; border-radius:3px; } #p-pip h4 { margin:12px 0 6px; color:var(--acc); } #p-pip > div { font-size:13px; margin:2px 0; }
+  ul.moments { padding-left:4px; list-style:none; font-size:13px; } ul.moments li { margin:3px 0; }
+  .dream { border-left:3px solid #8fd3ff; padding:2px 8px; margin:6px 0; font-size:13px; }
+  .showcard.away { left:24px; right:auto; border-color:#8fd3ff; } .showcard.away ul { font-size:13px; padding-left:18px; }
   .makeform { display:flex; gap:6px; margin-bottom:4px; } .makeform input { flex:1; }
   .req .item { color:var(--acc); }
   .req .st { font-size:12px; color:var(--dim); }
@@ -278,7 +283,7 @@
         <button data-t="life">Pip's life<span class="badge" id="reqn" style="display:none"></span></button>
         <button class="collapse" id="collapse" title="Hide this panel for a bigger view">⟩</button>
       </div>
-      <div class="sub" id="lifebar"><button data-t="log">life log</button><button data-t="req">requests<span class="badge" id="reqn2" style="display:none"></span></button><button data-t="hobbies">hobbies</button><button data-t="things">things</button><button data-t="scrap">scrapbook</button><button data-t="cal">calendar</button><button data-t="diary">diary</button><button data-t="mem">memories</button></div>
+      <div class="sub" id="lifebar"><button data-t="log">life log</button><button data-t="req">requests<span class="badge" id="reqn2" style="display:none"></span></button><button data-t="pip">about him</button><button data-t="hobbies">hobbies</button><button data-t="things">things</button><button data-t="scrap">scrapbook</button><button data-t="cal">calendar</button><button data-t="diary">diary</button><button data-t="mem">memories</button></div>
       <div class="pane on" id="p-chat">
         <div id="chatlog"></div>
         <form id="chatform"><button type="button" class="ib" id="giftbtn" title="Give Pip a gift">🎁</button><label class="ib" id="showbtn" title="Show Pip a picture for his scrapbook">📷<input type="file" accept="image/*" id="showfile" hidden></label><input id="chatin" placeholder="say something…" autocomplete="off"><button class="go">say</button></form>
@@ -288,6 +293,7 @@
       <div class="pane" id="p-diary"></div>
       <div class="pane" id="p-things"></div>
       <div class="pane" id="p-hobbies"></div>
+      <div class="pane" id="p-pip"></div>
       <div class="pane" id="p-cal"></div>
       <div class="pane" id="p-scrap"></div>
       <div class="pane" id="p-mail"></div>
@@ -1100,7 +1106,7 @@ function render(){
   document.getElementById('mood').textContent = S.creature.mood;
   document.getElementById('label').textContent = S.creature.label;
   for (const k of ['energy','hunger','fun','social']) document.getElementById('b-'+k).style.width = S.creature.needs[k]+'%';
-  document.getElementById('foodline').textContent = `snacks in bowl: ${S.food}`;
+  document.getElementById('foodline').textContent = `snacks in bowl: ${S.food}` + (S.feeling && S.feeling !== 'calm' ? ` · feeling ${S.feeling}` : '');
   const b = S.brain, be = document.getElementById('brain');
   be.className = 'brain' + (b.status==='error' ? ' err' : '');
   be.textContent = !b.enabled ? 'brain: off (simple instincts only)' :
@@ -1136,7 +1142,8 @@ function render(){
         <button class="yes" onclick="decide('${r.id}',true)">give it</button><button class="no" onclick="decide('${r.id}',false)">no</button></div>`:''}
       </div>`).join('') || `<p style="color:var(--dim)">No requests yet. ${S.name} will ask when it wants something.</p>`;
   }
-  showCard();
+  showCard(); awayCard();
+  if (tab==='pip'){ const k = ((S.memories || [])[0] || {}).t || 0; if (k !== lastPipKey){ lastPipKey = k; renderPip(); } }
   if (tab==='scrap'){ const k = (S.chat.slice(-1)[0] || {}).t; if (k !== lastScrapKey){ lastScrapKey = k; renderScrap(); } }
   if (tab==='hobbies'){ const k = ((S.memories || [])[0] || {}).t || 0; if (k !== lastHobKey){ lastHobKey = k; renderHobbies(); } }
   if (tab==='things'){ const k = S.objects.map(o => o.id + ((o.meta||{}).art||'')).join(); if (k !== lastObjKey){ lastObjKey = k; renderThings(); } }
@@ -1388,6 +1395,7 @@ function drawMenu(){
     <div class="set"><div class="what">What ${esc(S.name)} calls you<small>Stays on this ${SET.desktop?'PC':'server'}.</small></div><input type="text" id="s-on" value="${esc(SET.owner_name)}" maxlength="24"></div>
     <div class="row"><button class="go" id="s-names">Save names</button></div>
     <div class="set"><div class="what">Describe his actions<small>On: ${esc(S.name)} sometimes adds little actions like *flutters*. Off: he just talks.</small></div>${sw('s-act', SET.describe_actions)}</div>
+    <div class="set"><div class="what">A mind of his own<small>On: if he's sleepy, worn out or halfway through something, ${esc(S.name)} may ask to do what you asked a bit later, and then does it by himself. Off: he always does it straight away.</small></div>${sw('s-own', SET.own_mind)}</div>
     <div class="set"><div class="what">Chatterbox mode<small>On: ${esc(S.name)} gets excited and goes off on happy little tangents about its shows, books and thoughts. Off: short replies that just answer you.</small></div>${sw('s-chat', SET.chatterbox)}</div>
     <h3 style="margin:18px 0 6px">Personality</h3>
     <p style="color:var(--dim);margin:0 0 6px">Pick one, or write your own below. Each saved Pip keeps his own personality.</p>
@@ -1452,6 +1460,7 @@ function drawMenu(){
   on('s-web', () => setPref({web_lookup: !SET.web_lookup}));
   on('s-pipdraws', () => setPref({pip_draws: !SET.pip_draws}));
   on('s-hobweb', () => setPref({hobby_web: !SET.hobby_web}));
+  on('s-own', () => setPref({own_mind: !SET.own_mind}));
   const eng = document.getElementById('s-eng'); if (eng) eng.onchange = () => setPref({image_engine: eng.value});
   on('s-isave', async () => { const v = id => (document.getElementById(id) || {}).value;
     await setPref({image_url: v('s-iurl') ?? null, image_key: v('s-ikey') ?? null, image_model: v('s-imodel') ?? null}); });
@@ -1562,8 +1571,8 @@ async function post(url, body){ const r = await fetch(url, {method:'POST', heade
 async function decide(id, approve){ const n = document.getElementById('n-'+id); await post('api/requests/'+id, {approve, note: n ? n.value : ''}); document.activeElement?.blur(); }
 
 // side panel: Chat, Mail and "Pip's life" (life log, requests, diary, memories), plus the gift form
-const LIFE = ['log', 'req', 'hobbies', 'things', 'scrap', 'cal', 'diary', 'mem'];
-let lastLife = 'log', lastObjKey = '', lastHobKey = -1, lastScrapKey = 0;
+const LIFE = ['log', 'req', 'pip', 'hobbies', 'things', 'scrap', 'cal', 'diary', 'mem'];
+let lastLife = 'log', lastObjKey = '', lastHobKey = -1, lastScrapKey = 0, lastPipKey = -1;
 function showTab(t){
   if (t === 'life') t = lastLife;
   if (LIFE.includes(t)) lastLife = t;
@@ -1579,6 +1588,42 @@ function showTab(t){
   if (t === 'hobbies') renderHobbies();
   if (t === 'cal') renderCal();
   if (t === 'scrap') renderScrap();
+  if (t === 'pip') renderPip();
+}
+// his inner life: how he feels, who he's becoming, the moments that matter, his dreams
+async function renderPip(){
+  const d = await (await fetch('api/inner')).json(), el = document.getElementById('p-pip');
+  const ch = d.character || {}, fav = d.favourites || {}, day = t => new Date(t * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short', year: 'numeric'});
+  const list = (label, xs) => xs && xs.length ? `<div><b>${label}:</b> ${xs.map(esc).join(', ')}</div>` : '';
+  const favNames = {food: 'Favourite food', drink: 'Favourite drink', book: 'Favourite books', song: 'Favourite songs', show: 'Favourite shows', season: 'Favourite season'};
+  el.innerHTML = `
+    <h4>How he feels inside</h4>
+    ${d.feelings.length ? d.feelings.map(f => `<div class="feel"><span>${esc(f.word)}</span><div class="bar"><i style="width:${f.level}%"></i></div><div class="st">${esc(f.why)}</div></div>`).join('')
+      : `<p class="st">Calm. Nothing much stirring.</p>`}
+    <p class="st">Feelings come from what happens to him and fade over hours or days, separately from hunger and tiredness.</p>
+    <h4>Who he's becoming</h4>
+    ${Object.entries(fav).map(([k, v]) => `<div><b>${favNames[k] || k}:</b> ${v.map(esc).join(', ')}</div>`).join('')}
+    ${ch.humour ? `<div><b>His humour:</b> ${esc(ch.humour)}</div>` : ''}${list('Loves', ch.loves)}${list('Not keen on', ch.dislikes)}${list('Quirks', ch.quirks)}${list('Comforts', ch.comforts)}
+    ${ch.future ? `<div><b>One day he'd love to:</b> ${esc(ch.future)}</div>` : ''}
+    ${!Object.keys(fav).length && !ch.humour ? `<p class="st">Still early days. His favourites and quirks grow from what he actually does and enjoys, on top of the personality you chose.</p>` : ''}
+    <h4>Moments that matter</h4>
+    ${d.milestones.length ? `<ul class="moments">${d.milestones.map(m => `<li><span class="st">${day(m.t)}</span> ${m.type === 'life_event' ? '⭐ ' : '💛 '}${esc(m.text)}</li>`).join('')}</ul>`
+      : `<p class="st">None yet. Firsts, big days and lovely moments are kept here for good.</p>`}
+    <h4>Dreams</h4>
+    ${d.dreams.length ? d.dreams.map(x => `<div class="dream"><b>${esc(x.title)}</b> <span class="st">${day(x.t)} · only a dream</span><div>${esc(x.dream)}</div></div>`).join('')
+      : `<p class="st">He hasn't remembered any dreams yet.</p>`}
+    ${d.reflections.length ? `<h4>Late-night thoughts</h4>${d.reflections.slice(0, 5).map(r => `<p class="st">“${esc(r.text)}” · ${day(r.t)}</p>`).join('')}` : ''}`;
+}
+// the app was closed for a while: a short, clearly labelled catch-up
+function awayCard(){
+  const a = S.away, el = document.getElementById('awaycard');
+  if (!a || document.getElementById('title-screen').classList.contains('on')){ el.style.display = 'none'; return; }
+  if (el.style.display !== 'none' && el.dataset.t == a.t) return;
+  el.dataset.t = a.t;
+  el.innerHTML = `<div class="sh"><b>While you were away</b><button class="x" onclick="post('api/away/seen', {}); document.getElementById('awaycard').style.display='none'">✕</button></div>
+    <p class="st">The app was closed for about ${a.days} day${a.days == 1 ? '' : 's'}, so this is a short, simulated catch-up rather than things ${esc(S.name)} really lived through:</p>
+    <ul>${a.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>`;
+  el.style.display = '';
 }
 // showing Pip pictures: the 📷 button or his Show Pip folder. They go in his scrapbook.
 async function sendPicture(file, caption){
@@ -1608,7 +1653,7 @@ async function renderScrap(){
 }
 // when he's made something new he can't wait to show you
 let showDismissed = '';
-document.body.insertAdjacentHTML('beforeend', '<div id="showcard" class="showcard" style="display:none"></div>');
+document.body.insertAdjacentHTML('beforeend', '<div id="showcard" class="showcard" style="display:none"></div><div id="awaycard" class="showcard away" style="display:none"></div>');
 function showCard(){
   const w = S.show, el = document.getElementById('showcard');
   if (!w || w.id === showDismissed || document.getElementById('title-screen').classList.contains('on') || menuEl.classList.contains('on')){ el.style.display = 'none'; return; }

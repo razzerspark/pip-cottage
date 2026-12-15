@@ -19,7 +19,7 @@ GRANTABLE = ("food", "book", "toy", "plant", "lamp", "decoration")
 BLOCKED = {(9, 4), (10, 4), (11, 4), (1, 5), (2, 5)}
 ROOMS = ("living", "kitchen", "garden")
 ROOM_NAMES = {"living": "living room", "kitchen": "kitchen", "garden": "garden"}
-LIVING_ACTIONS = {"read", "gaze", "water", "draw", "make", "research", "website", "practise", "compose", "watch", "listen", "sleep", "play", "admire"}
+LIVING_ACTIONS = {"read", "gaze", "water", "draw", "make", "research", "website", "practise", "compose", "reminisce", "watch", "listen", "sleep", "play", "admire"}
 DISHES = ["a little vegetable soup", "pancakes", "toast with honey from the bees", "a berry crumble",
           "a tiny omelette", "porridge with sunflower seeds", "roast carrots from the garden"]
 GOING = {"cook": "heading to the stove", "coffee": "going to make a coffee", "fridge": "off to the fridge",
@@ -29,7 +29,7 @@ GOING = {"cook": "heading to the stove", "coffee": "going to make a coffee", "fr
          "eat": "going for a snack", "read": "going to read", "gaze": "going to the window",
          "water": "going to water the plant", "draw": "going to draw", "play": "going to play",
          "admire": "going to look at something", "sleep": "getting ready for bed", "wander": "pottering about",
-         "watch": "going to watch TV", "make": "going to make something", "practise": "getting the ukulele out", "compose": "going to write a tune", "research": "off to look something up", "website": "going to work on my website", "visit": "on the way",
+         "watch": "going to watch TV", "make": "going to make something", "reminisce": "going to look through old things", "practise": "getting the ukulele out", "compose": "going to write a tune", "research": "off to look something up", "website": "going to work on my website", "visit": "on the way",
          "rake": "going to rake the leaves", "mail": "going to check the mailbox", "plant": "going to plant some seeds", "cocoa": "going to make a hot cocoa", "listen": "going to put a record on", "think": "thinking", "chat": "chatting with you"}
 
 ACTIONS = {
@@ -38,6 +38,7 @@ ACTIONS = {
     "gaze":   dict(kinds=("window",), dur=90, fx={"fun": 8, "social": 3}, label="looking out of the window"),
     "water":  dict(kinds=("plant",), dur=20, fx={"fun": 5}, label="watering"),
     "draw":   dict(kinds=("desk",), dur=240, fx={"fun": 25, "energy": -3}, label="drawing"),
+    "reminisce": dict(kinds=(), dur=420, fx={"fun": 8, "social": 6}, label="looking through his old letters and scrapbook"),
     "practise": dict(kinds=(), dur=1500, fx={"fun": 14, "energy": -2}, label="practising his ukulele"),
     "compose":  dict(kinds=("desk",), dur=2400, fx={"fun": 26, "energy": -4}, label="writing a tune of his own"),
     "research": dict(kinds=("desk",), dur=3600, fx={"fun": 22, "energy": -3}, label="looking into one of his hobbies"),
@@ -145,6 +146,12 @@ class World:
         self.season_override = None  # Settings → Display → Season
         self.extra_context = None     # set by main: post, timeline and friends news
         self.on_remember = None       # set by main: his calendar keeps a line for everything he does
+        self.on_finish = None         # set by main: (action, details) -> his inner life reacts
+        self.weight_hook = None       # set by main: action -> how much his feelings pull him towards it
+        self.consent = None           # set by main: (action, current act) -> None to do it now, or a reason to wait
+        self.has_memories = False     # set by main: he has memories worth looking back on
+        self.just_woken = 0.0         # when talking to him last woke him up
+        self.last_deferred = None     # why he put off the last thing he was asked (a mind of his own)
         self.mail_waiting = False    # set by main: there's unread post in the mailbox
 
     # ---------- persistence ----------
@@ -321,6 +328,8 @@ class World:
             return False  # stays in when it's raining, snowing or stormy (but nips out for the post)
         if a == "mail":
             return self.mail_waiting
+        if a == "reminisce":
+            return self.has_memories and time.time() - self.s["meta"].get("last_reminisce", 0) > 6 * 3600 / CFG.TIME_SCALE
         if a == "practise":
             return 9 <= h < 21 and time.time() - self.s["meta"].get("last_practise", 0) > 3 * 3600 / CFG.TIME_SCALE
         if a == "compose":   # once he's got the hang of it, a new tune every day or two
@@ -393,6 +402,18 @@ class World:
             return self.start(f"eat:{self.objs('food_bowl')[0]['id']}", "tummy. rumbling. food.")
         if (n["energy"] < 15 or (self.is_night() and n["energy"] < 85)) and self.objs("bed"):
             return self.start(f"sleep:{self.objs('bed')[0]['id']}", "*yawns* bedtime.")
+        # things he said he'd do later (a mind of his own): now's the time
+        later = [x for x in self.s["meta"].get("later", []) if time.time() - x["t"] < 18 * 3600]
+        if later and not (self.is_night() and n["energy"] < 60):
+            x = later.pop(0)
+            self.s["meta"]["later"] = later
+            consent, self.consent = self.consent, None
+            try:
+                if self.command(x["what"], x.get("room"), x.get("wish")):
+                    self.remember(f"did what {CFG.OWNER_NAME} asked earlier, like I said I would")
+                    return
+            finally:
+                self.consent = consent
         t = time.time()
         if allow_llm and getattr(self, "brain_on", CFG.LLM_ENABLED) and t - self.s["meta"]["last_llm_decide"] > getattr(self, "decide_every", CFG.LLM_DECIDE_EVERY):
             self.s["meta"]["last_llm_decide"] = t
@@ -414,6 +435,7 @@ class World:
                 "draw": (100 - n["fun"]) * 0.7,
                 "make": 10 + (100 - n["fun"]) * 0.5,
                 "practise": 24 + (100 - n["fun"]) * 0.4,
+                "reminisce": 14 + (100 - n["social"]) * 0.2,
                 "compose": 40 + (100 - n["fun"]) * 0.5,
                 "research": (70 if getattr(self, "hobby_focus", False) else 25) + (100 - n["fun"]) * 0.6,
                 "website": 30 + (100 - n["fun"]) * 0.5,
@@ -447,6 +469,8 @@ class World:
                 s += 10
             elif season == "spring" and a in ("flowers", "plant", "bees"):
                 s += 8
+            if self.weight_hook:
+                s *= self.weight_hook(a)
             if a == self.c.get("last_action"):
                 s -= 25
             s += random.uniform(0, 25)
@@ -501,12 +525,14 @@ class World:
     def _finish(self, act):
         a, o = act["type"], self.obj(act.get("obj") or "")
         n = self.c["needs"]
+        detail = {"season": self.season()[0], "asked": bool(act.get("asked"))}
         if a == "tend" and self.veg_stage() == 4:
             self.s["meta"]["harvested"] = self._season_key()
             bowl = self.objs("food_bowl")
             if bowl:
                 bowl[0]["meta"]["food"] = bowl[0]["meta"].get("food", 0) + 3
             self.remember("harvested the vegetables! tomatoes, carrots and cabbages, all from my own garden.")
+            detail["harvest"] = True
         elif a == "rake":
             self.remember("raked the leaves into a big pile. very tempted to jump in it.")
         elif a == "plant":
@@ -527,11 +553,15 @@ class World:
                 b["reads"] += 1
                 n["fun"] = clamp(n["fun"] + (30 if b["reads"] == 1 else max(4, 30 - 13 * (b["reads"] - 1))))
                 self.remember(f'read "{b["title"]}"' + ("" if b["reads"] == 1 else f" again (time #{b['reads']}, bit dull)"))
+                detail["title"] = b["title"]
         elif a == "draw" and o:
             idea = act.get("idea") or random.choice(DRAWING_IDEAS)
             o["meta"].setdefault("drawings", []).append({"t": time.time(), "title": idea})
             self.remember(f"drew {idea}")
             self.signals.append(("drew", idea))
+        elif a == "reminisce":
+            self.s["meta"]["last_reminisce"] = time.time()
+            self.signals.append(("reminisce", None))
         elif a == "practise":
             from .music import practise
             m = self.s["meta"]
@@ -556,9 +586,11 @@ class World:
         elif a == "watch" and o and act.get("title"):
             o["meta"]["watched"] = (o["meta"].get("watched", []) + [act["title"]])[-200:]
             self.remember(f'watched an episode of "{act["title"]}" on TV')
+            detail["title"] = act["title"]
         elif a == "listen" and o and act.get("title"):
             o["meta"]["played"] = (o["meta"].get("played", []) + [act["title"]])[-200:]
             self.remember(f'listened to "{act["title"]}" on the record player')
+            detail["title"] = act["title"]
         elif a in ("play", "admire") and o:
             self.remember(f"{ACTIONS[a]['label']} {o['name']}")
         elif a == "sleep":
@@ -573,6 +605,7 @@ class World:
             for b in self.objs("food_bowl")[:1]:
                 b["meta"]["food"] = b["meta"].get("food", 0) + 1
             self.remember(f"cooked {dish} on the stove (one portion saved for later)")
+            detail["name"] = dish
         elif a == "coffee":
             self.remember("made a coffee with the little machine")
         elif a == "fridge":
@@ -595,6 +628,7 @@ class World:
                 for b in self.objs("food_bowl")[:1]:
                     b["meta"]["food"] = b["meta"].get("food", 0) + 1
                 self.remember(f"tended the vegetable beds and harvested {veg}")
+                detail["veg"] = veg
             else:
                 self.remember("pulled some weeds in the vegetable beds")
         elif a == "flowers":
@@ -607,6 +641,11 @@ class World:
             self.remember(f"lay in the garden and counted {random.randint(40, 300)} stars")
         self.c["last_action"] = a
         self.c["action"] = None
+        if self.on_finish:
+            try:
+                self.on_finish(a, detail)
+            except Exception as e:
+                print("on_finish:", repr(e))
 
     # ---------- wants & requests ----------
     def _check_wants(self):
@@ -693,6 +732,14 @@ class World:
         """The owner asked him to do something: he does it now, whatever he was doing (even asleep).
         what: an action name ("cook", "watch"...) or "visit:<room>". Returns a short reply, or None if unknown."""
         a, _, target = what.partition(":")
+        self.last_deferred = None
+        if self.consent and a in ACTIONS:
+            why = self.consent(a, self.c["action"])
+            if why:   # he has a mind of his own (only when that setting is on): he'll do it a bit later
+                later = [x for x in self.s["meta"].get("later", []) if x["what"] != what]
+                self.s["meta"]["later"] = (later + [{"what": what, "room": room, "wish": wish, "t": time.time()}])[-3:]
+                self.last_deferred = why
+                return why
         if a == "visit":
             if target not in ROOMS:
                 return None
