@@ -51,6 +51,11 @@
   details.danger { margin-top:12px; border:1px solid #7a3a3a; border-radius:8px; padding:8px 10px; }
   details.danger summary { cursor:pointer; color:#e88; }
   details.danger .no { background:#a33; color:#fff; border:0; border-radius:6px; padding:6px 12px; cursor:pointer; font:inherit; }
+  .warnbox { background:rgba(240,180,60,.08); border:1px solid rgba(240,180,60,.35); border-radius:8px; padding:8px 10px; font-size:13px; }
+  .hobby, .site { border:1px solid var(--line); border-radius:8px; padding:8px; margin-bottom:8px; }
+  .hobby .hh { display:flex; justify-content:space-between; gap:6px; } .hobby ul { margin:6px 0; padding-left:18px; font-size:13px; }
+  .hobby .bar { height:5px; background:rgba(255,255,255,.08); border-radius:3px; margin:5px 0; } .hobby .bar i { display:block; height:100%; background:var(--acc); border-radius:3px; }
+  .site { display:flex; align-items:center; gap:8px; } .site b { flex:1; } #p-hobbies h4 { margin:10px 0 6px; color:var(--acc); }
   .makeform { display:flex; gap:6px; margin-bottom:4px; } .makeform input { flex:1; }
   .req .item { color:var(--acc); }
   .req .st { font-size:12px; color:var(--dim); }
@@ -256,7 +261,7 @@
         <button data-t="life">Pip's life<span class="badge" id="reqn" style="display:none"></span></button>
         <button class="collapse" id="collapse" title="Hide this panel for a bigger view">⟩</button>
       </div>
-      <div class="sub" id="lifebar"><button data-t="log">life log</button><button data-t="req">requests<span class="badge" id="reqn2" style="display:none"></span></button><button data-t="things">things</button><button data-t="diary">diary</button><button data-t="mem">memories</button></div>
+      <div class="sub" id="lifebar"><button data-t="log">life log</button><button data-t="req">requests<span class="badge" id="reqn2" style="display:none"></span></button><button data-t="hobbies">hobbies</button><button data-t="things">things</button><button data-t="diary">diary</button><button data-t="mem">memories</button></div>
       <div class="pane on" id="p-chat">
         <div id="chatlog"></div>
         <form id="chatform"><button type="button" class="ib" id="giftbtn" title="Give Pip a gift">🎁</button><input id="chatin" placeholder="say something…" autocomplete="off"><button class="go">say</button></form>
@@ -265,6 +270,7 @@
       <div class="pane" id="p-mem"></div>
       <div class="pane" id="p-diary"></div>
       <div class="pane" id="p-things"></div>
+      <div class="pane" id="p-hobbies"></div>
       <div class="pane" id="p-mail"></div>
       <div class="pane" id="p-log"></div>
       <div class="pane about" id="p-about"></div>
@@ -1027,6 +1033,7 @@ function render(){
         <button class="yes" onclick="decide('${r.id}',true)">give it</button><button class="no" onclick="decide('${r.id}',false)">no</button></div>`:''}
       </div>`).join('') || `<p style="color:var(--dim)">No requests yet. ${S.name} will ask when it wants something.</p>`;
   }
+  if (tab==='hobbies'){ const k = ((S.memories || [])[0] || {}).t || 0; if (k !== lastHobKey){ lastHobKey = k; renderHobbies(); } }
   if (tab==='things'){ const k = S.objects.map(o => o.id + ((o.meta||{}).art||'')).join(); if (k !== lastObjKey){ lastObjKey = k; renderThings(); } }
   if (tab==='diary') document.getElementById('p-diary').innerHTML = S.diary.map(d=>
     `<div class="entry"><div class="when">${esc(d.date)}</div>${esc(d.text)}</div>`).join('') ||
@@ -1083,7 +1090,9 @@ function renderSetup(){
     <div class="row"><button class="go" id="setupgo">Download and wake ${esc(S.name)}</button></div></div>
     <div class="choice"><h3>2. Use Ollama <span class="tag best">best replies</span></h3>
     <div id="ollama-setup" class="ollama-panel"><p>Checking for Ollama…</p></div></div>
-    <div class="choice"><h3>3. No brain for now</h3>
+    <div class="choice"><h3>3. A free online brain <span class="tag">for slower PCs</span></h3>
+    <div id="cloud-setup"></div></div>
+    <div class="choice"><h3>4. No brain for now</h3>
     <p style="margin:0 0 6px">${esc(S.name)} still lives his life, but can't really talk. Nothing is downloaded. You can add a brain any time in Settings.</p>
     <div class="row"><button class="ghost" id="setupnone">Start with instincts only</button></div></div>`;
   const go = document.getElementById('setupgo'), wx = () => document.getElementById('wx').checked;
@@ -1094,7 +1103,50 @@ function renderSetup(){
   };
   document.getElementById('setupnone').onclick = async () => { setupDrawn = ''; await post('api/setup', {tier: '', weather: wx()}); };
   window.OLLAMA_CHOSEN = async () => { await post('api/settings', {weather: wx()}); setupDrawn = ''; };
-  refreshOllama();
+  window.CLOUD_CHOSEN = window.OLLAMA_CHOSEN;
+  refreshOllama(); drawCloud('cloud-setup');
+}
+// a free online brain: the person's own key for a service with a free tier. Pip's chats go to that service.
+function drawCloud(target){
+  const el = document.getElementById(target); if (!el || !S.setup) return;
+  const P = S.setup.cloud, now = S.setup.cloud_now || {}, pick = now.provider || 'groq';
+  el.innerHTML = `<p style="margin:0 0 6px">Use a big AI on the internet instead of one on this PC: much smarter replies, even on an old laptop.
+      You make a free account with the service and paste its key here.</p>
+    <p class="warnbox">⚠ <b>Your chats with ${esc(S.name)} (and his thoughts) are sent to that company</b>, not kept on this PC. Free tiers also have daily limits, so ${esc(S.name)} thinks sparingly: he runs on instinct most of the time and saves his brain for talking with you, letters, his diary and his hobbies.</p>
+    <div class="set"><div class="what">Service</div><select id="cl-prov">${Object.entries(P).map(([k, v]) => `<option value="${k}" ${k===pick?'selected':''}>${esc(v.name)}</option>`).join('')}</select></div>
+    <p class="st" id="cl-note"></p>
+    <div class="set" id="cl-baserow"><div class="what">Address</div><input type="text" id="cl-base" placeholder="https://…/v1" value="${esc(now.provider==='other' ? (now.base||'') : '')}"></div>
+    <div class="set"><div class="what">Your key<small>${now.key_set ? 'A key is saved on this PC. Leave empty to keep it.' : 'Saved only on this PC, in Pip\'s folder.'}</small></div><input type="password" id="cl-key" autocomplete="off" placeholder="${now.key_set?'••••••••':'paste the key'}"></div>
+    <div class="row"><button class="ghost" id="cl-list">Check key and show models</button></div>
+    <div class="set" id="cl-modelrow" style="display:none"><div class="what">Model<small>The first one suits Pip best.</small></div><select id="cl-model"></select></div>
+    <div class="set" id="cl-budgetrow" style="display:none"><div class="what">Thinking per day<small>How many times a day ${esc(S.name)} may use it. Keep it under the service's free limit.</small></div><input type="number" id="cl-budget" min="10" max="5000"></div>
+    <div class="row"><button class="go" id="cl-go" style="display:none">Test and use it</button></div>
+    <p id="cl-msg" style="color:var(--dim)"></p>`;
+  const $ = id => document.getElementById(id), prov = () => $('cl-prov').value;
+  const note = () => { const v = P[prov()];
+    $('cl-note').innerHTML = esc(v.note) + (v.key_url ? ` <a href="${esc(v.key_url)}" target="_blank">Get a free key →</a>` : '');
+    $('cl-baserow').style.display = prov() === 'other' ? '' : 'none'; $('cl-budget').value = now.provider === prov() && now.budget ? now.budget : v.budget;
+    $('cl-modelrow').style.display = $('cl-budgetrow').style.display = $('cl-go').style.display = 'none'; };
+  $('cl-prov').onchange = note; note();
+  const body = () => ({provider: prov(), key: $('cl-key').value.trim(), base: $('cl-base').value.trim(), model: $('cl-model').value, budget: +$('cl-budget').value});
+  $('cl-list').onclick = async () => {
+    $('cl-msg').textContent = 'Checking…';
+    const r = await fetch('api/brain/cloud/models', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body())});
+    const d = await r.json();
+    if (!r.ok){ $('cl-msg').textContent = d.detail; return; }
+    if (!d.models.length){ $('cl-msg').textContent = 'That key works, but no free chat models are available to it.'; return; }
+    $('cl-model').innerHTML = d.models.map(m => `<option ${m===now.model?'selected':''}>${esc(m)}</option>`).join('');
+    $('cl-modelrow').style.display = $('cl-budgetrow').style.display = $('cl-go').style.display = '';
+    $('cl-msg').textContent = `Key works: ${d.models.length} models available.`;
+  };
+  $('cl-go').onclick = async () => {
+    $('cl-msg').textContent = `Sending one test message…`;
+    const r = await fetch('api/brain/cloud', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body())});
+    const d = await r.json();
+    if (!r.ok){ $('cl-msg').textContent = d.detail; return; }
+    $('cl-msg').textContent = `It works! It said: “${d.said}”`;
+    if (window.CLOUD_CHOSEN) window.CLOUD_CHOSEN();
+  };
 }
 
 function renderAbout(target='p-about'){
@@ -1212,7 +1264,7 @@ function drawMenu(){
   }
   if (menuView === 'updates') return drawUpdates(back);
   // settings
-  const tabs = [['display','Display'],['sound','Sound'],['pip','Pip & you'],['brain','Brain & weather'],['things','Things he makes'],['system','System']];
+  const tabs = [['display','Display'],['sound','Sound'],['pip','Pip & you'],['brain','Brain & weather'],['things','Hobbies & making'],['system','System']];
   let body = '';
   if (setTab === 'display') body = `
     <div class="set"><div class="what">Fullscreen<small>Also F11. Esc opens this menu.</small></div>${sw('s-fs', SET.fullscreen, !desk())}</div>
@@ -1250,7 +1302,8 @@ function drawMenu(){
     ${SET.desktop ? `<div class="row">
       <button class="ghost" id="s-change">Choose a different brain</button>
       ${SET.ollama && SET.brain_mode !== 'ollama' ? `<button class="ghost" id="s-ollama">Use Ollama on this PC</button>` : ''}
-      ${SET.brain_mode === 'builtin' ? `<button class="ghost" id="s-remove">Delete downloaded brain</button>` : ''}</div>`
+      ${SET.brain_mode === 'builtin' ? `<button class="ghost" id="s-remove">Delete downloaded brain</button>` : ''}</div>
+      ${SET.brain_mode === 'cloud' ? `<p class="warnbox">${esc(S.name)} is using an online brain: your chats go to that service. Free thinking left today: <b>${SET.thinking_left ?? '?'}</b> of ${SET.cloud.budget}. When it runs out he carries on by instinct until tomorrow, and keeps a little for chatting with you.</p>` : ''}`
       : `<p style="color:var(--dim)">On a server, the brain is set with environment variables (see the README).</p>`}
     <h3 style="margin:14px 0 4px">Ollama</h3><div id="ollama-settings" class="ollama-panel"><p>Checking for Ollama…</p></div>
     <h3 style="margin:14px 0 4px">Check my setup</h3><div id="checkbox-s"><div class="row"><button class="ghost" onclick="runChecks('checkbox-s')">Check my setup</button></div></div>
@@ -1258,7 +1311,8 @@ function drawMenu(){
     <div class="set"><div class="what">Real weather outside the window<small>Rough location (about 10 km) from your internet connection via get.geojs.io, weather from api.open-meteo.com. Never saved or shown.</small></div>${sw('s-wx', SET.weather)}</div>`;
   }
   if (setTab === 'things') { const eng = SET.image_engine || 'off'; body = `
-    <p style="color:var(--dim)">${esc(S.name)} sometimes makes things for his home, and you can ask him to (in chat, "make me a little boat", or in Pip's life → things). Every new thing gets its own picture.</p>
+    <p style="color:var(--dim)">${esc(S.name)} gets curious about things (often things you talk about), reads up on them, and sometimes makes a little website about the ones he loves. He also makes things for his home, and you can ask him to (in chat, "make me a little boat", or in Pip's life → things). Every new thing gets its own picture.</p>
+    <div class="set"><div class="what">Let ${esc(S.name)} research his hobbies online<small>On his own, a couple of times a day, he looks up what he's curious about. Only his short search words go to Wikipedia and DuckDuckGo, and every search is listed in Pip's life → hobbies. Off: he learns from what he already knows.</small></div>${sw('s-hobweb', SET.hobby_web)}</div>
     <div class="set"><div class="what">${esc(S.name)} draws them himself<small>His brain lays out a tiny pixel picture. Works with any brain, looks hand-made, and nothing leaves this ${desk()?'PC':'server'}.</small></div>${sw('s-pipdraws', SET.pip_draws)}</div>
     <div class="set"><div class="what">Use an image AI instead<small>Nicer pictures if you have one. ${esc(S.name)} sends only a short description of the thing, nothing else.</small></div>
       <select id="s-eng">${[['off','Off'],['openai','OpenAI-style images API'],['sdwebui','Stable Diffusion web UI (local)']].map(([v,l])=>`<option value="${v}" ${v===eng?'selected':''}>${l}</option>`).join('')}</select></div>
@@ -1292,6 +1346,7 @@ function drawMenu(){
   on('s-act', () => setPref({describe_actions: !SET.describe_actions}));
   on('s-web', () => setPref({web_lookup: !SET.web_lookup}));
   on('s-pipdraws', () => setPref({pip_draws: !SET.pip_draws}));
+  on('s-hobweb', () => setPref({hobby_web: !SET.hobby_web}));
   const eng = document.getElementById('s-eng'); if (eng) eng.onchange = () => setPref({image_engine: eng.value});
   on('s-isave', async () => { const v = id => (document.getElementById(id) || {}).value;
     await setPref({image_url: v('s-iurl') ?? null, image_key: v('s-ikey') ?? null, image_model: v('s-imodel') ?? null}); });
@@ -1402,8 +1457,8 @@ async function post(url, body){ const r = await fetch(url, {method:'POST', heade
 async function decide(id, approve){ const n = document.getElementById('n-'+id); await post('api/requests/'+id, {approve, note: n ? n.value : ''}); document.activeElement?.blur(); }
 
 // side panel: Chat, Mail and "Pip's life" (life log, requests, diary, memories), plus the gift form
-const LIFE = ['log', 'req', 'things', 'diary', 'mem'];
-let lastLife = 'log', lastObjKey = '';
+const LIFE = ['log', 'req', 'hobbies', 'things', 'diary', 'mem'];
+let lastLife = 'log', lastObjKey = '', lastHobKey = -1;
 function showTab(t){
   if (t === 'life') t = lastLife;
   if (LIFE.includes(t)) lastLife = t;
@@ -1416,7 +1471,31 @@ function showTab(t){
   if (t === 'mem') renderMem();
   if (t === 'mail') renderMail();
   if (t === 'things') renderThings();
+  if (t === 'hobbies') renderHobbies();
 }
+// Pip's hobbies: what he's curious about, what he found out (and where), and the websites he's made
+async function renderHobbies(){
+  const d = await (await fetch('api/hobbies')).json(), el = document.getElementById('p-hobbies');
+  const keen = k => k >= 75 ? 'obsessed' : k >= 50 ? 'really into it' : 'curious';
+  const note = n => `<li>${esc(n.fact)} <span class="st">${n.how === 'web' && n.url ? `· <a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.source)}</a>` : '· from memory, not checked'}</span></li>`;
+  const card = i => `<div class="hobby"><div class="hh"><b>${esc(i.topic)}</b><span class="st">${keen(i.keen)} · ${i.from === 'owner' ? `because you like it` : 'his own idea'}</span></div>
+      <div class="bar"><i style="width:${Math.round(i.keen)}%"></i></div>
+      ${i.why ? `<div class="st">“${esc(i.why)}”</div>` : ''}
+      ${i.notes.length ? `<ul>${i.notes.slice(-5).reverse().map(note).join('')}</ul>` : '<div class="st">Hasn\'t found anything out yet.</div>'}
+      ${i.next ? `<div class="st">Wants to find out next: ${esc(i.next)}</div>` : ''}</div>`;
+  const site = x => `<div class="site"><b>${esc(x.title)}</b> <span class="st">about ${esc(x.topic)} · ${x.versions > 1 ? 'updated ' + x.versions + ' times' : 'new'}</span>
+      <button class="ghost" onclick="openSite('${esc(x.url)}')">open</button></div>`;
+  el.innerHTML = `<form id="learnform" class="makeform"><input id="learnwhat" placeholder="ask ${esc(S.name)} to look into something…" maxlength="60"><button class="go">look into it</button></form>
+    <p class="st" id="learnmsg">${d.web ? `${esc(S.name)} looks things up on Wikipedia and DuckDuckGo. Every search is listed below.` : `Online research is off, so ${esc(S.name)} learns from what he already knows (marked “not checked”). You can turn it on in Settings → Hobbies & making.`}</p>
+    ${d.sites.length ? `<h4>His websites</h4>${d.sites.map(site).join('')}` : ''}
+    <h4>Hobbies</h4>${d.interests.map(card).join('') || `<p style="color:var(--dim)">None yet. He picks things up from what you talk about, and from his own life.</p>`}
+    ${d.searches.length ? `<details><summary class="st" style="cursor:pointer">Every search he's made (${d.searches.length})</summary><ul>${d.searches.map(q => `<li class="st">${when(q.t)} · “${esc(q.q)}” for ${esc(q.why)}</li>`).join('')}</ul></details>` : ''}`;
+  document.getElementById('learnform').onsubmit = async e => { e.preventDefault();
+    const w = document.getElementById('learnwhat').value.trim(); if (!w) return;
+    await post('api/hobbies/research', {topic: w});
+    document.getElementById('learnmsg').textContent = `${S.name} is off to his little table to read up on ${w}.`; };
+}
+function openSite(u){ const url = new URL(u, location.href).href; if (desk() && desk().open_url) desk().open_url(url); else window.open(url, '_blank'); }
 // things Pip has made (and presents): each can have a picture from Pip, an image AI, or one you upload
 let thingsKey = '';
 async function renderThings(){

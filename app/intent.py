@@ -94,3 +94,30 @@ def make_wish(text, name=""):
     wish = re.sub(r"^(something|anything|a thing|stuff)\b.*", "", wish).strip()
     wish = re.sub(r"\s*\b(for (me|us)|please|pls|plz)\b\s*", " ", wish).strip(" ,")
     return wish[:80]
+
+
+LEARN = r"\b(look (in)?to|look up|research|read up (on|about)|learn (about|more about)|find out (about|more about)|" \
+        r"get into|study)\b\s+(?P<topic>.+)"
+
+
+def learn_wish(text, name=""):
+    """'can you look into warhammer for me?' -> 'warhammer'; 'look into that' -> '' (topic from the chat);
+    not a request to look into something -> None."""
+    t = re.sub(r"[’`]", "'", " " + text.lower().strip() + " ")
+    if name:
+        t = re.sub(r"\b" + re.escape(name.lower()) + r"\b[,:!]?", " ", t)
+    t = re.sub(r"\s+", " ", t).strip(" ?!.")
+    if not t or re.search(NOT, t):
+        return None
+    m = re.search(LEARN, t)
+    if not m or not (re.search(CUE, t) or m.start() == 0):
+        return None
+    topic = re.sub(r"\s*\b(for (me|us)|please|pls|plz|a bit|some more|more|later|sometime|today)\b\s*", " ", m.group("topic"))
+    topic = re.sub(r"^(the|a|an|some|about)\s+", "", topic.strip(" ,?!.")).strip()
+    if topic.startswith(("my ", "our ", "your ")):
+        return None
+    if topic in ("it", "that", "this", "them", "things", "stuff", ""):
+        # "I love warhammer, can you look into it?": the thing they just named
+        m2 = re.search(r"\b(love|like|into|enjoy|obsessed with|playing|watching|reading)\s+(?:the |a |an )?([a-z0-9' -]{3,40}?)(?:[,.!?]| and | but | so | can | could |$)", t[:m.start()])
+        return m2.group(2).strip() if m2 else ""      # "": he'll work out what you meant from the chat
+    return topic[:60]

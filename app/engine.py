@@ -167,6 +167,8 @@ class Engine:
             "engine": {"build": LLAMA_CPP_BUILD, "repo": LLAMA_CPP_REPO,
                        "urls": {f: engine_url(f) for f in ENGINES}, "bytes": ENGINE_BYTES},
             "folder": str(self.root),
+            "cloud": __import__("app.cloud", fromlist=["public"]).public(),
+            "cloud_now": {**(self.prefs.get("cloud") or {}), "key_set": bool(self.prefs.get("cloud_key"))},
         }
 
     # ---- startup ----
@@ -176,6 +178,14 @@ class Engine:
         mode = self.prefs.get("brain")
         if mode == "instincts":
             self.status = "instincts"
+            return
+        if mode == "cloud" and self.prefs.get("cloud_key"):
+            from .cloud import PROVIDERS
+            c = self.prefs.get("cloud", {})
+            p = PROVIDERS.get(c.get("provider"), PROVIDERS["other"])
+            brain.use(c.get("base") or p["base"], c.get("model"), source=f"{p['name']} (online, {c.get('model')})",
+                      key=self.prefs["cloud_key"], budget=int(c.get("budget") or p["budget"]))
+            self.status = "ready"
             return
         if mode == "ollama" or (mode is None and await self._ollama_models()):
             if await self._ollama_models():

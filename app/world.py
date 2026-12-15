@@ -19,7 +19,7 @@ GRANTABLE = ("food", "book", "toy", "plant", "lamp", "decoration")
 BLOCKED = {(9, 4), (10, 4), (11, 4), (1, 5), (2, 5)}
 ROOMS = ("living", "kitchen", "garden")
 ROOM_NAMES = {"living": "living room", "kitchen": "kitchen", "garden": "garden"}
-LIVING_ACTIONS = {"read", "gaze", "water", "draw", "make", "watch", "listen", "sleep", "play", "admire"}
+LIVING_ACTIONS = {"read", "gaze", "water", "draw", "make", "research", "website", "watch", "listen", "sleep", "play", "admire"}
 DISHES = ["a little vegetable soup", "pancakes", "toast with honey from the bees", "a berry crumble",
           "a tiny omelette", "porridge with sunflower seeds", "roast carrots from the garden"]
 GOING = {"cook": "heading to the stove", "coffee": "going to make a coffee", "fridge": "off to the fridge",
@@ -29,7 +29,7 @@ GOING = {"cook": "heading to the stove", "coffee": "going to make a coffee", "fr
          "eat": "going for a snack", "read": "going to read", "gaze": "going to the window",
          "water": "going to water the plant", "draw": "going to draw", "play": "going to play",
          "admire": "going to look at something", "sleep": "getting ready for bed", "wander": "pottering about",
-         "watch": "going to watch TV", "make": "going to make something", "visit": "on the way",
+         "watch": "going to watch TV", "make": "going to make something", "research": "off to look something up", "website": "going to work on my website", "visit": "on the way",
          "rake": "going to rake the leaves", "mail": "going to check the mailbox", "plant": "going to plant some seeds", "cocoa": "going to make a hot cocoa", "listen": "going to put a record on", "think": "thinking", "chat": "chatting with you"}
 
 ACTIONS = {
@@ -38,6 +38,8 @@ ACTIONS = {
     "gaze":   dict(kinds=("window",), dur=90, fx={"fun": 8, "social": 3}, label="looking out of the window"),
     "water":  dict(kinds=("plant",), dur=20, fx={"fun": 5}, label="watering"),
     "draw":   dict(kinds=("desk",), dur=240, fx={"fun": 25, "energy": -3}, label="drawing"),
+    "research": dict(kinds=("desk",), dur=480, fx={"fun": 22, "energy": -3}, label="looking into one of his hobbies"),
+    "website":  dict(kinds=("desk",), dur=720, fx={"fun": 28, "energy": -6}, label="working on his website"),
     "make":   dict(kinds=("desk",), dur=360, fx={"fun": 30, "energy": -5}, label="making something"),
     "play":   dict(kinds=("toy",), dur=120, fx={"fun": 35, "energy": -6}, label="playing with"),
     "watch":  dict(kinds=("tv",), dur=900, fx={"fun": 20, "energy": 2, "social": 3}, label="watching TV"),
@@ -307,6 +309,12 @@ class World:
             return False  # stays in when it's raining, snowing or stormy (but nips out for the post)
         if a == "mail":
             return self.mail_waiting
+        if a == "research":   # his hobbies need his brain; a couple of sessions a day on his own
+            return 8 <= h < 22 and getattr(self, "brain_on", False) and \
+                time.time() - self.s["meta"].get("last_research", 0) > 4 * 3600 / CFG.TIME_SCALE
+        if a == "website":
+            return 9 <= h < 21 and getattr(self, "brain_on", False) and getattr(self, "site_ready", False) and \
+                time.time() - self.s["meta"].get("last_website", 0) > 20 * 3600 / CFG.TIME_SCALE
         if a == "make":
             # a few times a day at most on his own; asking him works any time
             return 8 <= h < 22 and self.c["needs"]["energy"] > 30 and \
@@ -366,7 +374,7 @@ class World:
         if (n["energy"] < 15 or (self.is_night() and n["energy"] < 85)) and self.objs("bed"):
             return self.start(f"sleep:{self.objs('bed')[0]['id']}", "*yawns* bedtime.")
         t = time.time()
-        if allow_llm and getattr(self, "brain_on", CFG.LLM_ENABLED) and t - self.s["meta"]["last_llm_decide"] > CFG.LLM_DECIDE_EVERY:
+        if allow_llm and getattr(self, "brain_on", CFG.LLM_ENABLED) and t - self.s["meta"]["last_llm_decide"] > getattr(self, "decide_every", CFG.LLM_DECIDE_EVERY):
             self.s["meta"]["last_llm_decide"] = t
             self.c["action"] = {"type": "think", "phase": "ponder", "since": t}
             self.signals.append(("decide", None))
@@ -385,6 +393,8 @@ class World:
                 "read": 20 + (100 - n["fun"]) * (0.6 if opt["desc"].startswith("read a book") else 0.25),
                 "draw": (100 - n["fun"]) * 0.7,
                 "make": 10 + (100 - n["fun"]) * 0.5,
+                "research": 25 + (100 - n["fun"]) * 0.6,
+                "website": 30 + (100 - n["fun"]) * 0.5,
                 "play": (100 - n["fun"]) * 0.9,
                 "gaze": 20 + (100 - n["social"]) * 0.3 + (25 if self.weather and self.weather["code"] >= 51 else 0),
                 "water": (70 - o["meta"].get("water", 50)) * 1.5 if o else 0,
@@ -499,6 +509,9 @@ class World:
             idea = act.get("idea") or random.choice(DRAWING_IDEAS)
             o["meta"].setdefault("drawings", []).append({"t": time.time(), "title": idea})
             self.remember(f"drew {idea}")
+        elif a in ("research", "website"):
+            self.s["meta"]["last_" + a] = time.time()
+            self.signals.append((a, act.get("wish")))
         elif a == "make":
             self.s["meta"]["last_make"] = time.time()
             self.signals.append(("make", act.get("wish")))
@@ -744,6 +757,9 @@ class World:
             else:
                 label = GOING.get(act["type"], "on the move") if act["phase"] == "walk" else \
                     ACTIONS[act["type"]]["label"] + (f" {o['name']}" if o and act["type"] in ("play", "admire", "water") else "")
+                if act["phase"] == "do" and act.get("wish") and act["type"] in ("research", "website", "make"):
+                    label = {"research": f"reading up about {act['wish']}", "website": f"coding his {act['wish']} website",
+                             "make": f"making {act['wish']}"}[act["type"]]
         d = now_local()
         return {
             "name": self.c["name"], "owner": CFG.OWNER_NAME,

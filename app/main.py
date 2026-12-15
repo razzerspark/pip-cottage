@@ -1,5 +1,6 @@
 import asyncio
 import random
+import re
 import os
 import subprocess
 import time
@@ -21,6 +22,7 @@ from .mail import Mailbox, fallback_letter, PLACES
 from .timeline import Timeline, fallback_post
 from .saves import Saves
 from . import personalities, crafts
+from .hobbies import Hobbies
 from .memory import ChatLog, Notes, Store
 from .world import GRANTABLE, World
 
@@ -56,6 +58,7 @@ def reload_life():
     notes.items = store.read_json(notes.path, [])
     fresh_mail = Mailbox(CFG.DATA_DIR / "mail.json", store)
     mailbox.d = fresh_mail.d
+    hobbies.d = Hobbies(hobbies.path, store, hobbies.sites).d
     export = timeline.export_dir
     fresh_tl = Timeline(CFG.DATA_DIR / "timeline.json", store, CFG.DATA_DIR / "timeline_photos")
     timeline.d = fresh_tl.d
@@ -105,6 +108,7 @@ async def maybe_post(now, force=False, photo=None):
     timeline.name = CFG.CREATURE_NAME
     timeline.add(text, season, world.c.get("room", "living"), want_photo=random.random() < 0.5 if photo is None else photo)
 chatlog = ChatLog(store)
+hobbies = Hobbies(CFG.DATA_DIR / "hobbies.json", store, CFG.DATA_DIR / "sites")
 notes = Notes(store)
 _summarizing = False
 brain: Brain = None  # created at startup
@@ -112,7 +116,7 @@ PREFS_PATH = CFG.DATA_DIR / "prefs.json"
 PREF_DEFAULTS = {"creature_name": "", "owner_name": "", "chatterbox": False, "web_lookup": False, "describe_actions": False, "fullscreen": False, "window": "1180x760",
                  "quality": "medium", "update_check": True, "start_with_windows": False, "tray": False,
                  "sound": True, "volume": 60, "mute_background": True, "season": "auto",
-                 "pip_draws": True, "image_engine": "off", "image_url": "", "image_key": "", "image_model": ""}
+                 "pip_draws": True, "hobby_web": False, "image_engine": "off", "image_url": "", "image_key": "", "image_model": ""}
 update_state = {"check": None, "checked_at": 0, "installing": False, "progress": [0, 0], "error": "", "ready": ""}
 
 
@@ -297,6 +301,10 @@ async def handle_signal(kind, arg):
                       f"Wants: **{r['item']}** ({r['kind']}). Approve or deny it in the cottage.")
     elif kind == "make":
         await make_thing(arg)
+    elif kind == "research":
+        await do_research(arg)
+    elif kind == "website":
+        await do_website(arg)
     elif kind == "diary":
         start = time.time() - 18 * 3600
         mems = [m["text"] for m in world.s["memories"] if m["t"] > start][-30:]
@@ -403,7 +411,9 @@ async def life_loop():
     while True:
         await asyncio.sleep(1)
         now = time.time()
-        world.brain_on = CFG.LLM_ENABLED and brain.connected
+        world.brain_on = CFG.LLM_ENABLED and brain.connected and brain.spare()
+        world.site_ready = site_ready()
+        world.decide_every = 1800 if brain.online else CFG.LLM_DECIDE_EVERY   # online: think about plans every half hour
         try:
             world.tick(now - last)
         except Exception as e:
@@ -580,6 +590,36 @@ async def wipe(body: WipeIn):
     return {"ok": True, "quit": False}
 
 
+@app.get("/api/hobbies")
+async def hobbies_list():
+    d = hobbies.d
+    return {"interests": sorted(d["interests"], key=lambda i: -i["keen"]), "searches": list(reversed(d["searches"][-40:])),
+            "sites": [{**s, "url": f"sites/{s['slug']}/"} for s in reversed(d["sites"])],
+            "web": bool(load_prefs().get("hobby_web"))}
+
+
+class TopicIn(BaseModel):
+    topic: str = ""
+
+
+@app.post("/api/hobbies/research")
+async def hobbies_research(body: TopicIn):
+    world.command("research", wish=body.topic.strip()[:60] or None)
+    return {"ok": True}
+
+
+@app.get("/sites/{slug}/")
+async def pip_site(slug: str):
+    """One of Pip's websites. Shown with scripts and everything else switched off: it can only be read."""
+    f = CFG.DATA_DIR / "sites" / slug / "index.html"
+    if not re.fullmatch(r"[a-z0-9-]{1,40}", slug) or not f.exists():
+        raise HTTPException(404, "no such website")
+    return FileResponse(f, media_type="text/html", headers={
+        "Content-Security-Policy": "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; "
+                                   "style-src 'unsafe-inline'; img-src data:",
+        "X-Content-Type-Options": "nosniff"})
+
+
 @app.post("/api/command")
 async def command(body: CommandIn):
     """Clicking something in a room, or "Call Pip here": he goes and does it, whatever he was up to."""
@@ -666,6 +706,59 @@ async def make_thing(wish=None):
     await make_art(o, item)
 
 
+def owner_likes():
+    return "; ".join(n["text"] for n in notes.items if n["kind"] == "about_owner")[-900:]
+
+
+def recent_owner():
+    return " | ".join(m["text"][:140] for m in world.s["chat"] if m["who"] == "owner")[-900:]
+
+
+async def do_research(topic=None):
+    """Pip looks into one of his hobbies (or one he's just picked up)."""
+    if topic:
+        i, q = hobbies.adopt(topic, f"{CFG.OWNER_NAME} asked me to look into it", "owner"), topic
+    else:
+        i, q = await hobbies.wonder(brain, world.context(), owner_likes(), recent_owner())
+    if not i:
+        world.say("hm. nothing's grabbing me today.")
+        return
+    findings, sources = [], []
+    if load_prefs().get("hobby_web"):
+        hobbies.log_search(q, i["topic"])
+        findings, sources = await web.search(q)
+    facts, feeling = await hobbies.study(brain, i, q, findings, sources)
+    if not facts:
+        world.say(f"I tried to read up on {i['topic']} but my head's all fuzzy.")
+        return
+    where = f" (from {sources[0]['title']})" if sources else " (from what I already knew)"
+    world.remember(f"looked into \"{q}\" for my {i['topic']} hobby and learned: {facts[0]}{where}")
+    world.say(random.choice([f"ooh! did you know? {facts[0]}", f"{i['topic']} is SO interesting", f"I learned something about {i['topic']}!"]))
+    timeline_event(f"learned about {i['topic']}", facts[0])
+
+
+async def do_website(topic=None):
+    i = hobbies.find(topic) if topic else None
+    i = i or next((x for x in hobbies.top(6) if len(x["notes"]) >= 3), None)
+    if not i:
+        return
+    site = await hobbies.build_site(brain, i, CFG.OWNER_NAME)
+    if site:
+        first = site["versions"] == 1
+        world.remember(f"{'made a website' if first else 'worked on my website'} about {i['topic']}: \"{site['title']}\"")
+        world.say(f"my {i['topic']} website is {'up' if first else 'even better now'}! come and look!")
+        timeline_event(f"{'made' if first else 'updated'} his website about {i['topic']}", site["title"])
+
+
+def site_ready():
+    for i in hobbies.d["interests"]:
+        if i["keen"] >= 55 and len(i["notes"]) >= 4:
+            s = next((s for s in hobbies.d["sites"] if s["topic"] == i["topic"]), None)
+            if not s or time.time() - s["updated"] > 3 * 86400:
+                return True
+    return False
+
+
 def life_news():
     """The post, his timeline: things in his life outside the cottage walls."""
     out = []
@@ -675,6 +768,7 @@ def life_news():
     mine = [l for l in mailbox.d["letters"] if l["from"] != "pip" and l.get("read")][-2:]
     for l in mine:
         out.append(f"You recently read a letter from {l.get('from_name', l['from'])}.")
+    out.append(hobbies.block())
     posts = timeline.d["posts"][-2:]
     if posts:
         out.append("You keep a little timeline (like a diary people can see). Your latest posts: "
@@ -720,6 +814,9 @@ async def chat(body: ChatIn):
     asked = intent.parse(text, CFG.CREATURE_NAME, body.view if body.view in ("living", "kitchen", "garden") else None)
     asked_reply = world.command(asked) if asked else None
     doing = doing_text(asked) if asked_reply else None
+    topic = None if asked else intent.learn_wish(text, CFG.CREATURE_NAME)
+    if topic is not None and world.command("research", wish=topic or None):
+        asked, doing, asked_reply = "research", f"look into {topic or 'it'} for them (you're curious now too)", "ok"
     if not asked:
         wish = intent.make_wish(text, CFG.CREATURE_NAME)
         if wish is not None and world.command("make", wish=wish or None):
@@ -958,6 +1055,7 @@ class SettingsIn(BaseModel):
     mute_background: bool | None = None
     season: str | None = None
     pip_draws: bool | None = None
+    hobby_web: bool | None = None
     image_engine: str | None = None
     image_url: str | None = None
     image_key: str | None = None
@@ -974,7 +1072,9 @@ async def get_settings():
             "soul": brain.soul, "desktop": CFG.DESKTOP, "can_autostart": winsys.can_autostart(),
             "weather": engine.prefs.get("weather", False) if engine else CFG.WEATHER != "off",
             "ollama": bool(engine and await engine._ollama_models()),
-            "brain_mode": engine.prefs.get("brain") if engine else "server"}
+            "brain_mode": engine.prefs.get("brain") if engine else "server",
+            "cloud": {**(engine.prefs.get("cloud") or {}), "key_set": bool(engine.prefs.get("cloud_key"))} if engine else None,
+            "thinking_left": brain.thinking_left()}
 
 
 @app.post("/api/settings")
@@ -1047,6 +1147,57 @@ async def choose_personality(body: PresetIn):
     if body.preset not in personalities.PRESETS:
         raise HTTPException(400, "unknown personality")
     return await set_soul(SoulIn(text=personalities.soul_for(body.preset, CFG.CREATURE_NAME)))
+
+
+class CloudIn(BaseModel):
+    provider: str
+    key: str = ""
+    model: str = ""
+    base: str = ""
+    budget: int | None = None
+
+
+def _cloud_args(body):
+    from . import cloud
+    if body.provider not in cloud.PROVIDERS:
+        raise HTTPException(400, "unknown service")
+    key = body.key.strip() or (engine.prefs.get("cloud_key", "") if engine else "")
+    base = (body.base.strip() or cloud.PROVIDERS[body.provider]["base"]).rstrip("/")
+    if not key or not base:
+        raise HTTPException(400, "Paste your key first." if not key else "Type the service's address.")
+    if not base.startswith("https://") and not base.startswith("http://127.0.0.1") and not base.startswith("http://localhost"):
+        raise HTTPException(400, "The address should start with https://")
+    return cloud, key, base
+
+
+@app.post("/api/brain/cloud/models")
+async def cloud_models(body: CloudIn):
+    """Which models this key can use (fetched live, so the list is never out of date)."""
+    cloud, key, base = _cloud_args(body)
+    try:
+        return {"models": (await cloud.list_models(body.provider, key, base))[:60]}
+    except Exception as e:
+        raise HTTPException(400, f"Couldn't sign in to {cloud.PROVIDERS[body.provider]['name']} with that key. ({str(e)[:120]})")
+
+
+@app.post("/api/brain/cloud")
+async def use_cloud(body: CloudIn):
+    """Switch Pip to an online brain, after one test message to check it really works."""
+    if not engine:
+        raise HTTPException(400, "On a server, set LLM_BASE_URL, LLM_MODEL and LLM_API_KEY instead (see the README).")
+    cloud, key, base = _cloud_args(body)
+    if not body.model:
+        raise HTTPException(400, "Pick a model.")
+    try:
+        said = await cloud.test(base, key, body.model)
+    except Exception as e:
+        raise HTTPException(400, f"That didn't work: {str(e)[:200]}")
+    engine.stop()
+    budget = max(10, min(5000, body.budget or cloud.PROVIDERS[body.provider]["budget"]))
+    engine.save_prefs(brain="cloud", cloud_key=key,
+                      cloud={"provider": body.provider, "base": base, "model": body.model, "budget": budget})
+    await engine.boot(brain)
+    return {"ok": True, "said": said[:80]}
 
 
 @app.post("/api/brain/ollama")

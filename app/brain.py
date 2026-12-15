@@ -68,11 +68,37 @@ class Brain:
         self.base_url = CFG.LLM_BASE_URL
         self.source = CFG.LLM_BASE_URL
         self.connected = CFG.LLM_ENABLED  # desktop app: False until the person sets a brain up
+        self.api_key = CFG.LLM_API_KEY
+        self.budget = None        # online brains: thinking allowed per day (None: no limit)
+        self.used = {"day": "", "n": 0}
+        self.rest_until = 0       # a service said "slow down": wait before asking again
 
-    def use(self, base_url, model, source):
-        """Point the brain at a server (built-in engine or Ollama)."""
+    def use(self, base_url, model, source, key=None, budget=None):
+        """Point the brain at a server (built-in engine, Ollama, or an online service with the person's key)."""
         self.base_url, self.model_name, self.source, self.connected = base_url, model, source, True
+        self.api_key = key or CFG.LLM_API_KEY
+        self.budget = budget
         self.status, self.last_error = "ok", ""
+
+    @property
+    def online(self):
+        return self.budget is not None
+
+    def _today(self):
+        import datetime
+        d = datetime.date.today().isoformat()
+        if self.used["day"] != d:
+            self.used = {"day": d, "n": 0}
+        return self.used
+
+    def spare(self, share=0.6):
+        """Is there thinking to spare for things Pip does on his own? (Chat always gets the rest.)"""
+        if not self.connected or time.time() < self.rest_until:
+            return False
+        return self.budget is None or self._today()["n"] < self.budget * share
+
+    def thinking_left(self):
+        return None if self.budget is None else max(0, self.budget - self._today()["n"])
 
     async def _model(self):
         if self.model_name != "auto":
@@ -130,13 +156,24 @@ class Brain:
             self.status, self.last_error = "error", f"{type(e).__name__}: {e}"[:300]
             raise
 
-    async def _post(self, base, payload, json_mode):
+    async def _post(self, base, payload, json_mode, chat=False):
+        if self.online:   # online brains: stay within the day's budget, and rest when asked to
+            if time.time() < self.rest_until:
+                raise RuntimeError("the online brain asked Pip to rest for a bit")
+            if self._today()["n"] >= (self.budget if chat else self.budget * 0.75):
+                raise RuntimeError("Pip has used today's free thinking")
+            self.used["n"] += 1
+            payload = {k: v for k, v in payload.items() if k not in ("repeat_penalty", "think")}
         if ":11434" in base:  # Ollama: use its own API, which can reliably switch thinking off and force JSON
             return await self._post_ollama(base, payload, json_mode)
 
         async def once(p):
             r = await self.client.post(base.rstrip("/") + "/chat/completions", json=p,
-                                       headers={"Authorization": f"Bearer {CFG.LLM_API_KEY}"})
+                                       headers={"Authorization": f"Bearer {self.api_key}"})
+            if r.status_code == 429:
+                self.rest_until = time.time() + 15 * 60
+            if r.status_code == 400 and "response_format" in p:   # some services can't force JSON
+                return await once({k: v for k, v in p.items() if k != "response_format"})
             r.raise_for_status()
             msg = r.json()["choices"][0]["message"]
             return msg.get("content") or "", msg.get("reasoning_content") or msg.get("reasoning") or ""
@@ -247,6 +284,12 @@ class Brain:
             f"a line exactly like: WANT: <food|book|toy|plant|lamp|decoration> | <the specific thing>\n\n"
             + (f"- THEY JUST ASKED YOU TO {doing.upper()}. You're doing it right now. Say yes happily in a few words "
                f"(you can mention you're on your way). Don't add a DO line.\n" if doing else "")
+            + f"- You have hobbies, and you've really looked into them (see YOUR HOBBIES below). When the chat touches one, "
+            f"share what you found with genuine excitement, and say where you read it. If {CFG.OWNER_NAME} says something "
+            f"about one of your hobbies that doesn't match what you found, gently mention it, as a friend would: "
+            f"'ooh, I looked into that the other day, and <source> said ...', then ask what they think. Never show off "
+            f"or try to out-smart them, and remember you might be wrong (anything marked 'not checked' especially). "
+            f"If they love something you know nothing about, be curious and ask them about it.\n"
             + f"- You know your home well (it's described below). Answer questions about it from that, and never "
             f"invent rooms, furniture, pets or people that aren't there. If you're unsure, say you'll have a look.\n"
             + (f"\nWHERE YOU ARE AND WHAT'S AROUND YOU (for reference: only bring it up when it's relevant or "
@@ -266,7 +309,7 @@ class Brain:
                 payload["think"] = False
             if not CFG.LLM_ENABLED or not self.connected:
                 raise RuntimeError("no brain connected")
-            reply = await self._post(base, payload, json_mode=False)
+            reply = await self._post(base, payload, json_mode=False, chat=True)
             self.status, self.last_error = "ok", ""
         except Exception as e:
             if self.connected:

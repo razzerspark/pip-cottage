@@ -84,3 +84,18 @@ def test_make_flow_end_to_end():
         assert s["image_key"] == "" and s["image_key_set"]
         c.post("/api/settings", json={"forget_image_key": True, "image_engine": "off"})
         assert not c.get("/api/settings").json()["image_key_set"]
+
+
+def test_online_brain_keeps_to_its_budget():
+    from app.brain import Brain
+    b = Brain()
+    b.use("https://example.invalid/v1", "m", "test", key="k", budget=10)
+    assert b.online and b.spare()
+    b._today()["n"] = 6
+    assert not b.spare()                     # his own ideas stop at 60%...
+    assert b.thinking_left() == 4            # ...so chatting with you still has some left
+    import time as _t
+    b._today()["n"] = 0; b.rest_until = _t.time() + 60
+    assert not b.spare()                     # a service said "slow down"
+    with __import__("pytest").raises(RuntimeError):
+        asyncio.run(b._post("https://example.invalid/v1", {"messages": []}, False, chat=True))

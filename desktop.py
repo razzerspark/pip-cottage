@@ -94,6 +94,13 @@ class Desktop:
             return True
         return False
 
+    def open_url(self, url):
+        """Pip's websites and sources open in the normal web browser."""
+        if url.startswith(("http://127.0.0.1", "https://")):
+            webbrowser.open(url)
+            return True
+        return False
+
     def open_data_folder(self):
         """Show Pip's data folder (in AppData) in Explorer."""
         try:
