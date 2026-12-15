@@ -68,3 +68,21 @@ def test_brain_chooser_can_be_backed_out_of(tmp_path, monkeypatch):
         assert fe.choosing and fe.status == "ready" and fe.stopped == 0
         assert c.post("/api/brain/keep").json()["ok"]
         assert not fe.choosing and fe.status == "ready" and fe.stopped == 0
+
+
+def test_closed_ollama_does_not_block_the_game(tmp_path, monkeypatch):
+    """If he uses Ollama and it isn't open, he lives on instincts instead of trapping you in the brain chooser."""
+    import asyncio
+    from app import engine as E, ollama_help
+    eng = E.Engine.__new__(E.Engine)
+    eng.prefs = {"brain": "ollama"}; eng.prefs_path = tmp_path / "brain.json"
+    eng.status = "idle"; eng.error = ""; eng.choosing = False; eng.proc = None
+    monkeypatch.setattr(E, "detect_hardware", lambda: {"gpus": [], "ram_gb": 8, "recommended": "small"})
+    monkeypatch.setattr(ollama_help, "start_app", lambda: False)
+    async def none(self): return []
+    monkeypatch.setattr(E.Engine, "_ollama_models", none)
+    async def run():
+        await eng.boot(object())
+        assert eng.status == "instincts" and "Ollama" in eng.error
+        eng.prefs["brain"] = "builtin"   # stop the background watcher
+    asyncio.run(run())

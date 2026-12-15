@@ -7,6 +7,7 @@ fingerprint that source publishes before it is used.
 import asyncio
 import hashlib
 import json
+import re
 import os
 import platform
 import shutil
@@ -58,7 +59,7 @@ def detect_hardware():
                                  timeout=15, creationflags=NO_WINDOW).stdout
             for line in out.splitlines():
                 name, _, mem = line.partition("|")
-                if name.strip():
+                if name.strip() and not re.search(r"virtual|remote|basic display|basic render|parsec|meta|spacedesk|indirect|dummy", name, re.I):
                     gpus.append({"name": name.strip(), "vram_gb": round(int(mem) / 2**30, 1) if mem.strip().isdigit() else 0})
         except Exception:
             pass
@@ -189,16 +190,44 @@ class Engine:
             self.status = "ready"
             return
         if mode == "ollama" or (mode is None and await self._ollama_models()):
+            if mode == "ollama" and not await self._ollama_models():
+                # He chose Ollama before, it just isn't open yet. Open it rather than
+                # blocking the whole game with the brain chooser.
+                try:
+                    from . import ollama_help
+                    if ollama_help.start_app():
+                        for _ in range(20):
+                            await asyncio.sleep(1)
+                            if await self._ollama_models():
+                                break
+                except Exception:
+                    pass
             if await self._ollama_models():
                 self.status = "ready"
+                self.error = ""
                 brain.use("http://localhost:11434/v1", "auto", source="Ollama on this PC")
                 if mode is None:
                     self.save_prefs(brain="ollama")
+                return
+            if mode == "ollama":
+                # Still not there: let him live on instincts and connect the moment Ollama opens.
+                self.status = "instincts"
+                self.error = "Ollama isn't open, so Pip is running on instincts. Open Ollama and he'll wake up by himself."
+                asyncio.create_task(self._wait_for_ollama(brain))
                 return
         if mode == "builtin" and self._installed(self.prefs.get("tier")):
             await self.start_server(brain)
             return
         self.status = "needs_setup"
+
+    async def _wait_for_ollama(self, brain):
+        while self.prefs.get("brain") == "ollama" and self.status == "instincts":
+            await asyncio.sleep(30)
+            if self.prefs.get("brain") == "ollama" and self.status == "instincts" and await self._ollama_models():
+                self.status = "ready"
+                self.error = ""
+                brain.use("http://localhost:11434/v1", "auto", source="Ollama on this PC")
+                return
 
     async def _ollama_models(self):
         try:

@@ -1114,6 +1114,7 @@ function render(){
   be.className = 'brain' + (b.status==='error' ? ' err' : '');
   be.textContent = !b.enabled ? 'brain: off (simple instincts only)' :
     b.status==='error' ? `brain: ${b.friendly || b.error}` : `brain: ${b.source && b.source.startsWith('http') ? b.model : (b.source||b.model)} · ${b.status}`;
+  if (S.setup && S.setup.status === 'instincts' && S.setup.error) be.textContent = 'brain: ' + S.setup.error;
   be.textContent += S.version ? `  ·  code: ${S.version}` : '';
 
   const chatKey = S.chat.length + S.name + S.chat.map(m => m.lookup ? m.lookup.status : '').join('');
