@@ -41,6 +41,7 @@ EVENT_FEELS = {
     "learned": {"curiosity": 15, "excitement": 6, "motivation": 5},
     "project_started": {"curiosity": 25, "anticipation": 20, "motivation": 20},
     "project_finished": {"pride": 50, "contentment": 30},
+    "thread_done": {"pride": 20, "contentment": 20, "motivation": 10},
     "website": {"pride": 30, "excitement": 15},
     "harvest": {"pride": 25, "contentment": 25},
     "picked_veg": {"contentment": 8},
@@ -103,7 +104,8 @@ class InnerLife:
         self.d = store.read_json(path, None) or {}
         for k, v in (("events", []), ("counts", {}), ("hours", {}), ("feel", {}), ("why", {}), ("feel_t", time.time()),
                      ("milestones", []), ("firsts", []), ("dreams", []), ("tallies", {}), ("character", {}),
-                     ("character_at", 0), ("later", []), ("away", None), ("last_season", ""), ("reflections", [])):
+                     ("character_at", 0), ("later", []), ("away", None), ("last_season", ""), ("reflections", []),
+                     ("threads", []), ("thread_log", []), ("thread_keys", [])):
             self.d.setdefault(k, v)
         self.owner = "friend"
         self.listeners = []
@@ -188,7 +190,7 @@ class InnerLife:
         return self.keep(what, "life_event", weight=80)
 
     MEANINGFUL = {"letter_read", "letter_from_owner", "owner_loved", "gift", "photo_shown", "project_finished",
-                  "harvest", "tune_written", "made_thing", "website", "season_change"}
+                  "harvest", "tune_written", "made_thing", "website", "season_change", "thread_done"}
 
     def _sentimental(self, kind, text):
         """A meaningful moment that happened while he felt something strongly stays with him (never the same one twice)."""

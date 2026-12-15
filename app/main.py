@@ -29,6 +29,7 @@ from .showcase import Showcase
 from .scrapbook import Scrapbook
 from . import music
 from .inner import InnerLife, night, WORDS
+from .threads import Threads
 from .world import ACTIONS
 from .memory import ChatLog, Notes, Store
 from .people import PeopleBook
@@ -128,6 +129,8 @@ calendar = LifeCalendar(CFG.DATA_DIR / "calendar.json", store)
 showcase = Showcase(CFG.DATA_DIR, store)
 scrapbook = Scrapbook(CFG.DATA_DIR, store)
 inner = InnerLife(CFG.DATA_DIR / "inner.json", store)
+threads = Threads(inner, hobbies)
+inner.listeners.append(threads.on_event)
 notes = Notes(store)
 people = PeopleBook(store)
 _summarizing = False
@@ -350,7 +353,8 @@ async def handle_signal(kind, arg):
         await discord(f"🐾 **{CFG.CREATURE_NAME}** has a request: *\"{r['message']}\"*\n"
                       f"Wants: **{r['item']}** ({r['kind']}). Approve or deny it in the cottage.")
     elif kind == "make":
-        await make_thing(arg)
+        own = None if arg else threads.make_wish()   # on his own: a thread may say what he's been meaning to make
+        await make_thing(arg or own, own=bool(own))
     elif kind == "research":
         await do_research(arg)
     elif kind == "website":
@@ -477,6 +481,8 @@ async def life_loop():
             world.has_memories = bool(inner.d["milestones"])
             inner.season_seen(world.season()[0])
             inner.check_dates(world.s.get("created", now))
+            threads.tick(world.season()[0], time.localtime(now).tm_year, now)
+            inner.save()
             act = world.c["action"]
             night_key = time.strftime("%Y-%m-%d", time.localtime(now - 12 * 3600))
             if act and act["type"] == "sleep" and act["phase"] == "do" and inner.d.get("night") != night_key \
@@ -538,8 +544,9 @@ async def lifespan(app):
     brain.surroundings = world.context
     world.extra_context = life_news
     world.on_remember = on_remember
-    world.on_finish = on_finish
-    world.weight_hook = inner.pull
+    world.on_finish = finished
+    world.weight_hook = lambda a: inner.pull(a) * threads.pull(a)
+    threads.on_done = thread_done
     world.consent = consent
     inner.owner = CFG.OWNER_NAME
     world.load()
@@ -693,6 +700,12 @@ async def get_inner():
     d["month"] = inner.month_counts(time.strftime("%Y-%m"))
     d["owner"] = CFG.OWNER_NAME
     return d
+
+
+@app.get("/api/threads")
+async def get_threads():
+    """What's on Pip's mind: active and waiting threads, recently finished ones, and a short log."""
+    return threads.public()
 
 
 @app.post("/api/inner/dream_now")
@@ -937,18 +950,19 @@ async def make_art(o, item=None, force_pip=False):
     return bool(png)
 
 
-async def make_thing(wish=None):
+async def make_thing(wish=None, own=False):
+    """own: the wish is his own idea (from a thread), so it isn't credited to the owner."""
     item = None
     if brain and brain.connected:
-        item = await crafts.invent(brain, world.context(), wish)
+        item = await crafts.invent(brain, world.context(), wish, own=own)
     if not item:
         n, k, dsc = random.choice(HOMEMADE)
         item = {"name": wish.capitalize() if wish else n, "kind": "toy" if wish else k,
                 "description": wish or dsc, "said": ""}
-    o = world.add_made(item, wish)
+    o = world.add_made(item, None if own else wish)
     world.say(item.get("said") or f"ta-da! I made {item['name']}!")
     inner.emit("made_thing", f"made {item['name']}", name=item["name"])
-    world.remember(f"made {item['name']} myself" + (f" because {CFG.OWNER_NAME} asked" if wish else "")
+    world.remember(f"made {item['name']} myself" + (f" because {CFG.OWNER_NAME} asked" if wish and not own else "")
                    + f": {item['description']}")
     timeline_event(f"made {item['name']}", item["description"])
     world.fx("sparkle")
@@ -1215,6 +1229,24 @@ ACTION_EVENTS = {"cook": "cooked", "read": "read_book", "watch": "watched", "lis
 _last_chat_event = [0.0]
 
 
+def finished(a, detail):
+    """An activity is done: his threads move on, then his inner life reacts."""
+    try:
+        if threads.active():
+            threads.on_action(a, detail)
+            inner.save()
+    finally:
+        on_finish(a, detail)
+
+
+def thread_done(t):
+    """He finished something he'd been working towards for days: it matters to him."""
+    world.remember(f"finished something I'd been working on for a while: {t['what']}. so pleased!")
+    inner.emit("thread_done", f"finished: {t['what']}", what=t["what"])
+    timeline_event(f"finished: {t['what']}", t["why"])
+    world.fx("sparkle")
+
+
 def on_finish(a, detail):
     """Every activity he finishes goes into his inner life (feelings, favourites, real counts)."""
     if a in ("chat", "think", "wander", "visit", "make", "compose", "research", "website", "reminisce", "mail"):
@@ -1393,6 +1425,7 @@ def life_news(compact=False):
         out.append(f"You recently read a letter from {l.get('from_name', l['from'])}.")
     out.append(inner.block(compact))
     out.append(hobbies.block(compact))
+    out.append(threads.block(compact))
     out.append(calendar.plan_line())
     out.append(scrapbook.block(CFG.OWNER_NAME))
     skill = world.s["meta"].get("music_skill", 0)

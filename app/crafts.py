@@ -33,9 +33,11 @@ def art_prompt(item):
             f"background if you can.")
 
 
-async def invent(brain, context, wish=None):
-    """Pip comes up with the thing he's making. Returns {name, kind, description} or None."""
-    ask = (f"{CFG.OWNER_NAME} asked you to make: {wish}. Make your own version of that." if wish else
+async def invent(brain, context, wish=None, own=False):
+    """Pip comes up with the thing he's making. Returns {name, kind, description} or None.
+    own: the wish is his own idea (a thread), not something the owner asked for."""
+    ask = (f"You've been wanting to make {wish}, your own idea. Make it now." if wish and own else
+           f"{CFG.OWNER_NAME} asked you to make: {wish}. Make your own version of that." if wish else
            "You feel like making something with your own wings for your cottage. Think of ONE small thing that fits "
            "your home and your life right now (something to play with, a plant to pot up, a lamp, or something for "
            "the wall), made from things you'd have around: wood, yarn, paper, clay, pinecones, buttons...")
