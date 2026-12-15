@@ -23,6 +23,7 @@ from .timeline import Timeline, fallback_post
 from .saves import Saves
 from . import personalities, crafts
 from .hobbies import Hobbies
+from .lifecal import LifeCalendar
 from .memory import ChatLog, Notes, Store
 from .world import GRANTABLE, World
 
@@ -59,6 +60,7 @@ def reload_life():
     fresh_mail = Mailbox(CFG.DATA_DIR / "mail.json", store)
     mailbox.d = fresh_mail.d
     hobbies.d = Hobbies(hobbies.path, store, hobbies.sites).d
+    calendar.d = LifeCalendar(calendar.path, store).d
     export = timeline.export_dir
     fresh_tl = Timeline(CFG.DATA_DIR / "timeline.json", store, CFG.DATA_DIR / "timeline_photos")
     timeline.d = fresh_tl.d
@@ -109,6 +111,7 @@ async def maybe_post(now, force=False, photo=None):
     timeline.add(text, season, world.c.get("room", "living"), want_photo=random.random() < 0.5 if photo is None else photo)
 chatlog = ChatLog(store)
 hobbies = Hobbies(CFG.DATA_DIR / "hobbies.json", store, CFG.DATA_DIR / "sites")
+calendar = LifeCalendar(CFG.DATA_DIR / "calendar.json", store)
 notes = Notes(store)
 _summarizing = False
 brain: Brain = None  # created at startup
@@ -305,6 +308,8 @@ async def handle_signal(kind, arg):
         await do_research(arg)
     elif kind == "website":
         await do_website(arg)
+    elif kind == "drew":
+        await drew(arg)
     elif kind == "diary":
         start = time.time() - 18 * 3600
         mems = [m["text"] for m in world.s["memories"] if m["t"] > start][-30:]
@@ -413,6 +418,11 @@ async def life_loop():
         now = time.time()
         world.brain_on = CFG.LLM_ENABLED and brain.connected and brain.spare()
         world.site_ready = site_ready()
+        if now - _plan_check[0] > 60:
+            _plan_check[0] = now
+            if calendar.needs_plan() and not (world.c["action"] and world.c["action"]["type"] == "sleep"):
+                asyncio.create_task(plan_day())
+        world.hobby_focus = hobbies.current() is not None
         world.decide_every = 1800 if brain.online else CFG.LLM_DECIDE_EVERY   # online: think about plans every half hour
         try:
             world.tick(now - last)
@@ -448,6 +458,7 @@ async def lifespan(app):
     timeline.export(CFG.CREATURE_NAME)   # the page next to the .exe comes back even if that folder was replaced
     brain.surroundings = world.context
     world.extra_context = life_news
+    world.on_remember = on_remember
     world.load()
     _s = load_prefs().get("season", "auto")
     world.season_override = None if _s == "auto" else _s
@@ -590,6 +601,20 @@ async def wipe(body: WipeIn):
     return {"ok": True, "quit": False}
 
 
+@app.get("/api/calendar")
+async def get_calendar(month: str = ""):
+    ym = month if re.fullmatch(r"\d{4}-\d{2}", month or "") else time.strftime("%Y-%m")
+    days = calendar.month(ym)
+    for e in world.s["diary"]:
+        if str(e.get("date", "")).startswith(ym):
+            days.setdefault(e["date"], {"did": [], "plan": [], "mood": ""})["diary"] = e["text"]
+    for p in timeline.d["posts"]:
+        k = time.strftime("%Y-%m-%d", time.localtime(p["t"]))
+        if k.startswith(ym):
+            days.setdefault(k, {"did": [], "plan": [], "mood": ""}).setdefault("posts", []).append(p["text"])
+    return {"month": ym, "days": days, "today": time.strftime("%Y-%m-%d")}
+
+
 @app.get("/api/hobbies")
 async def hobbies_list():
     d = hobbies.d
@@ -715,26 +740,88 @@ def recent_owner():
 
 
 async def do_research(topic=None):
-    """Pip looks into one of his hobbies (or one he's just picked up)."""
+    """A long session on his current project. He sticks with one thing until he genuinely feels he's learnt it."""
     if topic:
-        i, q = hobbies.adopt(topic, f"{CFG.OWNER_NAME} asked me to look into it", "owner"), topic
+        i = hobbies.find(topic) or hobbies.adopt(topic, f"{CFG.OWNER_NAME} got me interested in it", "owner")
+        hobbies.focus(i)
     else:
-        i, q = await hobbies.wonder(brain, world.context(), owner_likes(), recent_owner())
-    if not i:
-        world.say("hm. nothing's grabbing me today.")
-        return
+        i = hobbies.current()
+        if not i:
+            i, _ = await hobbies.wonder(brain, world.context(), owner_likes(), recent_owner())
+            if not i:
+                world.say("hm. nothing's grabbing me today.")
+                return
+            hobbies.focus(i)
+            world.remember(f"started a new project: really getting into {i['topic']} ({i['why']})")
+            timeline_event(f"started getting into {i['topic']}", i["why"])
+    if not i["plan"]:
+        await hobbies.make_plan(brain, i)
+    q = hobbies.next_question(i)
+    if not q:
+        if await hobbies.reflect(brain, i):
+            world.remember(f"I feel like I've genuinely learnt everything I wanted to about {i['topic']}, after "
+                           f"{i['hours']:g} hours over {len(i['days'])} days. so proud!")
+            world.say(f"I think I really understand {i['topic']} now!")
+            timeline_event(f"finished his big {i['topic']} project", f"{i['hours']:g} hours over {len(i['days'])} days")
+            return
+        q = hobbies.next_question(i)
     findings, sources = [], []
     if load_prefs().get("hobby_web"):
         hobbies.log_search(q, i["topic"])
         findings, sources = await web.search(q)
     facts, feeling = await hobbies.study(brain, i, q, findings, sources)
+    hobbies.session(i, q, hours=1.0)
     if not facts:
-        world.say(f"I tried to read up on {i['topic']} but my head's all fuzzy.")
+        world.say(f"I read about {i['topic']} for ages but it's all a bit fuzzy. tomorrow!")
         return
     where = f" (from {sources[0]['title']})" if sources else " (from what I already knew)"
-    world.remember(f"looked into \"{q}\" for my {i['topic']} hobby and learned: {facts[0]}{where}")
-    world.say(random.choice([f"ooh! did you know? {facts[0]}", f"{i['topic']} is SO interesting", f"I learned something about {i['topic']}!"]))
+    world.remember(f"spent an hour on my {i['topic']} project, looking into \"{q}\": {facts[0]}{where}")
+    world.say(random.choice([f"ooh! did you know? {facts[0]}", f"{i['topic']} is SO interesting",
+                             f"another hour on {i['topic']}. I'm getting somewhere!"]))
     timeline_event(f"learned about {i['topic']}", facts[0])
+    await maybe_share(i, q, facts)
+
+
+async def maybe_share(i, q, facts):
+    """Now and then he shares something on his timeline: a picture he found (credited, never claimed as his),
+    or a drawing of his own inspired by what he's learning."""
+    r, season, room = random.random(), world.season()[0], world.c.get("room", "living")
+    timeline.name = CFG.CREATURE_NAME
+    try:
+        if r < 0.25 and load_prefs().get("hobby_web"):
+            pic = await web.picture(q) or await web.picture(i["topic"])
+            if pic:
+                text = f"Found this picture while reading up on {i['topic']}! {facts[0]}"
+                timeline.add_picture(text[:270], season, room, crafts.as_png(pic["bytes"]), pic["credit"], pic["url"], kind="found")
+                world.remember(f"shared a picture about {i['topic']} on my timeline ({pic['credit']})")
+        elif r < 0.45 and i["sessions"] >= 2 and brain.spare():
+            png = await crafts.pip_draws(brain, {"name": f"my own drawing about {i['topic']}",
+                                                 "description": f"an original picture inspired by this: {facts[0]}"})
+            if png:
+                timeline.add_picture(f"I drew this! My own little picture, inspired by all the {i['topic']} I've been learning about.",
+                                     season, room, crafts.on_paper(png), kind="art")
+                world.remember(f"drew my own picture about {i['topic']} and shared it on my timeline")
+    except Exception as e:
+        print("sharing failed:", repr(e))
+
+
+async def drew(idea):
+    """When he draws, sometimes the drawing becomes real: kept with his drawings, sometimes shared."""
+    if not (brain.connected and brain.spare()) or random.random() > 0.4:
+        return
+    png = await crafts.pip_draws(brain, {"name": idea, "description": f"a sweet, wobbly drawing by a little owl: {idea}"})
+    if not png:
+        return
+    d = CFG.DATA_DIR / "drawings"
+    d.mkdir(parents=True, exist_ok=True)
+    name = f"{int(time.time())}.png"
+    (d / name).write_bytes(png)
+    for desk in world.objs("desk")[:1]:
+        if desk["meta"].get("drawings"):
+            desk["meta"]["drawings"][-1]["art"] = name
+    if random.random() < 0.5:
+        timeline.name = CFG.CREATURE_NAME
+        timeline.add_picture(f"Drew {idea} today.", world.season()[0], "living", crafts.on_paper(png), kind="art")
 
 
 async def do_website(topic=None):
@@ -759,6 +846,30 @@ def site_ready():
     return False
 
 
+def on_remember(text):
+    calendar.log(text)
+    done = calendar.tick_off(text)
+    if done:
+        world.s["memories"].append({"t": time.time(), "text": f"ticked off my plan: {done}"})
+
+
+_planning = False
+_plan_check = [0.0]
+
+
+async def plan_day():
+    global _planning
+    if _planning:
+        return
+    _planning = True
+    try:
+        cur = hobbies.current()
+        items = await calendar.make_plan(brain, world.context(), cur["topic"] if cur else None)
+        world.remember("planned my day: " + "; ".join(items))
+    finally:
+        _planning = False
+
+
 def life_news():
     """The post, his timeline: things in his life outside the cottage walls."""
     out = []
@@ -769,6 +880,7 @@ def life_news():
     for l in mine:
         out.append(f"You recently read a letter from {l.get('from_name', l['from'])}.")
     out.append(hobbies.block())
+    out.append(calendar.plan_line())
     posts = timeline.d["posts"][-2:]
     if posts:
         out.append("You keep a little timeline (like a diary people can see). Your latest posts: "
@@ -1222,7 +1334,7 @@ async def timeline_page():
 @app.get("/api/timeline/photo/{name}")
 async def timeline_photo(name: str):
     import re as _re
-    if not _re.fullmatch(r"[0-9a-f]{8}\.jpg", name) or not (timeline.photos / name).exists():
+    if not _re.fullmatch(r"[0-9a-f]{8}\.(jpg|png)", name) or not (timeline.photos / name).exists():
         raise HTTPException(404, "no such photo")
     return FileResponse(timeline.photos / name)
 

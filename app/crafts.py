@@ -106,7 +106,8 @@ def parse_grid(text, size=16):
 async def pip_draws(brain, item, size=16):
     """Pip lays out his own little pixel picture. Returns PNG bytes or None."""
     prompt = (f"Draw '{item['name']}' ({item.get('description', '')}) as tiny {size}x{size} pixel art, seen from the "
-              f"front, filling most of the grid, standing on the bottom rows. Use '.' for empty (transparent) pixels "
+              f"front, filling most of the grid, standing on the bottom rows. It's your own original picture: never copy an "
+              f"existing character, logo or artwork. Use '.' for empty (transparent) pixels "
               f"and single letters for colours. Use 3 to 7 warm, cosy colours with a darker shade for the bottom "
               f"and a lighter one for highlights. Reply with JSON only: "
               f'{{"palette": {{"a": "#rrggbb", "b": "#rrggbb"}}, "rows": [<{size} strings, each exactly {size} characters>]}}')
@@ -119,6 +120,24 @@ async def pip_draws(brain, item, size=16):
         except Exception:
             continue
     return None
+
+
+def on_paper(png, px=16):
+    """A tiny drawing scaled up crisp and laid on a sheet of cream paper, for his timeline."""
+    im = Image.open(io.BytesIO(png)).convert("RGBA")
+    big = im.resize((im.width * px, im.height * px), Image.NEAREST)
+    pad = 3 * px
+    sheet = Image.new("RGBA", (big.width + 2 * pad, big.height + 2 * pad), (246, 236, 214, 255))
+    sheet.paste(big, (pad, pad), big)
+    buf = io.BytesIO()
+    sheet.convert("RGB").save(buf, "PNG")
+    return buf.getvalue()
+
+
+def as_png(data):
+    buf = io.BytesIO()
+    Image.open(io.BytesIO(data)).convert("RGB").save(buf, "PNG")
+    return buf.getvalue()
 
 
 # ---------- 1 and 3. pictures from an image AI, cleaned into sprites ----------

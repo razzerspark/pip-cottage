@@ -56,6 +56,15 @@
   .hobby .hh { display:flex; justify-content:space-between; gap:6px; } .hobby ul { margin:6px 0; padding-left:18px; font-size:13px; }
   .hobby .bar { height:5px; background:rgba(255,255,255,.08); border-radius:3px; margin:5px 0; } .hobby .bar i { display:block; height:100%; background:var(--acc); border-radius:3px; }
   .site { display:flex; align-items:center; gap:8px; } .site b { flex:1; } #p-hobbies h4 { margin:10px 0 6px; color:var(--acc); }
+  .calhead { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+  .calgrid { display:grid; grid-template-columns:repeat(7,1fr); gap:3px; } .calgrid .dow { text-align:center; font-size:11px; color:var(--dim); }
+  .cday { position:relative; aspect-ratio:1; border:1px solid var(--line); border-radius:6px; background:none; color:inherit; font:inherit; font-size:12px; cursor:pointer; padding:2px; }
+  .cday.busy span { position:absolute; left:20%; right:20%; bottom:3px; height:3px; border-radius:2px; background:var(--acc); }
+  .cday i { position:absolute; top:1px; right:2px; font-size:9px; font-style:normal; }
+  .cday.today { border-color:var(--acc); } .cday.sel { background:rgba(242,193,78,.15); }
+  .calsec { margin:8px 0; } .calsec ul { margin:4px 0; padding-left:16px; font-size:13px; } .calsec p { margin:4px 0; font-size:13px; }
+  ul.plan { list-style:none; padding-left:4px; } ul.plan li.done { color:var(--dim); text-decoration:line-through; } ul.did { max-height:300px; overflow:auto; }
+  #p-cal h4 { margin:10px 0 4px; color:var(--acc); }
   .makeform { display:flex; gap:6px; margin-bottom:4px; } .makeform input { flex:1; }
   .req .item { color:var(--acc); }
   .req .st { font-size:12px; color:var(--dim); }
@@ -261,7 +270,7 @@
         <button data-t="life">Pip's life<span class="badge" id="reqn" style="display:none"></span></button>
         <button class="collapse" id="collapse" title="Hide this panel for a bigger view">⟩</button>
       </div>
-      <div class="sub" id="lifebar"><button data-t="log">life log</button><button data-t="req">requests<span class="badge" id="reqn2" style="display:none"></span></button><button data-t="hobbies">hobbies</button><button data-t="things">things</button><button data-t="diary">diary</button><button data-t="mem">memories</button></div>
+      <div class="sub" id="lifebar"><button data-t="log">life log</button><button data-t="req">requests<span class="badge" id="reqn2" style="display:none"></span></button><button data-t="hobbies">hobbies</button><button data-t="things">things</button><button data-t="cal">calendar</button><button data-t="diary">diary</button><button data-t="mem">memories</button></div>
       <div class="pane on" id="p-chat">
         <div id="chatlog"></div>
         <form id="chatform"><button type="button" class="ib" id="giftbtn" title="Give Pip a gift">🎁</button><input id="chatin" placeholder="say something…" autocomplete="off"><button class="go">say</button></form>
@@ -271,6 +280,7 @@
       <div class="pane" id="p-diary"></div>
       <div class="pane" id="p-things"></div>
       <div class="pane" id="p-hobbies"></div>
+      <div class="pane" id="p-cal"></div>
       <div class="pane" id="p-mail"></div>
       <div class="pane" id="p-log"></div>
       <div class="pane about" id="p-about"></div>
@@ -1457,7 +1467,7 @@ async function post(url, body){ const r = await fetch(url, {method:'POST', heade
 async function decide(id, approve){ const n = document.getElementById('n-'+id); await post('api/requests/'+id, {approve, note: n ? n.value : ''}); document.activeElement?.blur(); }
 
 // side panel: Chat, Mail and "Pip's life" (life log, requests, diary, memories), plus the gift form
-const LIFE = ['log', 'req', 'hobbies', 'things', 'diary', 'mem'];
+const LIFE = ['log', 'req', 'hobbies', 'things', 'cal', 'diary', 'mem'];
 let lastLife = 'log', lastObjKey = '', lastHobKey = -1;
 function showTab(t){
   if (t === 'life') t = lastLife;
@@ -1472,17 +1482,49 @@ function showTab(t){
   if (t === 'mail') renderMail();
   if (t === 'things') renderThings();
   if (t === 'hobbies') renderHobbies();
+  if (t === 'cal') renderCal();
+}
+// his calendar: a month of his life, and each day's plan, what he did, his diary and his posts
+let calMonth = '', calDay = '';
+async function renderCal(){
+  const d = await (await fetch('api/calendar' + (calMonth ? '?month=' + calMonth : ''))).json(), el = document.getElementById('p-cal');
+  calMonth = d.month; if (!calDay || !calDay.startsWith(d.month)) calDay = d.today.startsWith(d.month) ? d.today : '';
+  const [y, m] = d.month.split('-').map(Number), first = new Date(y, m - 1, 1), n = new Date(y, m, 0).getDate();
+  const lead = (first.getDay() + 6) % 7, cells = [];
+  for (let i = 0; i < lead; i++) cells.push('<div></div>');
+  for (let k = 1; k <= n; k++){
+    const key = `${d.month}-${String(k).padStart(2, '0')}`, day = d.days[key], busy = day ? day.did.length : 0;
+    cells.push(`<button class="cday ${key === d.today ? 'today' : ''} ${key === calDay ? 'sel' : ''} ${busy ? 'busy' : ''}" data-k="${key}">${k}
+      ${day && day.diary ? '<i>📔</i>' : ''}${busy ? `<span style="opacity:${Math.min(1, .25 + busy / 40)}"></span>` : ''}</button>`);
+  }
+  const mname = first.toLocaleString(undefined, {month: 'long', year: 'numeric'}), sd = d.days[calDay];
+  const tm = t => new Date(t * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+  el.innerHTML = `<div class="calhead"><button class="ghost" id="cal-prev">‹</button><b>${esc(mname)}</b><button class="ghost" id="cal-next">›</button></div>
+    <div class="calgrid">${['M','T','W','T','F','S','S'].map(x => `<div class="dow">${x}</div>`).join('')}${cells.join('')}</div>
+    ${!calDay ? '<p class="st">Pick a day.</p>' : !sd ? `<p class="st">Nothing written down for ${esc(calDay)}.</p>` : `
+      <h4>${esc(new Date(calDay).toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'long'}))}${sd.mood ? ` <span class="st">· woke up feeling ${esc(sd.mood)}</span>` : ''}</h4>
+      ${sd.plan && sd.plan.length ? `<div class="calsec"><b>His plan</b><ul class="plan">${sd.plan.map(p => `<li class="${p.done ? 'done' : ''}">${p.done ? '✓' : '○'} ${esc(p.what)}</li>`).join('')}</ul></div>` : ''}
+      ${sd.diary ? `<div class="calsec"><b>Diary</b><p>${esc(sd.diary)}</p></div>` : ''}
+      ${sd.posts ? `<div class="calsec"><b>Posted</b>${sd.posts.map(p => `<p class="st">“${esc(p)}”</p>`).join('')}</div>` : ''}
+      ${sd.did.length ? `<div class="calsec"><b>What he did</b><ul class="did">${sd.did.slice().reverse().map(([t, x]) => `<li><span class="st">${tm(t)}</span> ${esc(x)}</li>`).join('')}</ul></div>` : ''}`}`;
+  const shift = k => { const dt = new Date(y, m - 1 + k, 1); calMonth = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`; calDay = ''; renderCal(); };
+  document.getElementById('cal-prev').onclick = () => shift(-1); document.getElementById('cal-next').onclick = () => shift(1);
+  el.querySelectorAll('.cday').forEach(b => b.onclick = () => { calDay = b.dataset.k; renderCal(); });
 }
 // Pip's hobbies: what he's curious about, what he found out (and where), and the websites he's made
 async function renderHobbies(){
   const d = await (await fetch('api/hobbies')).json(), el = document.getElementById('p-hobbies');
   const keen = k => k >= 75 ? 'obsessed' : k >= 50 ? 'really into it' : 'curious';
   const note = n => `<li>${esc(n.fact)} <span class="st">${n.how === 'web' && n.url ? `· <a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.source)}</a>` : '· from memory, not checked'}</span></li>`;
-  const card = i => `<div class="hobby"><div class="hh"><b>${esc(i.topic)}</b><span class="st">${keen(i.keen)} · ${i.from === 'owner' ? `because you like it` : 'his own idea'}</span></div>
+  const prog = i => { const pl = i.plan || [], dn = pl.filter(p => p.done).length;
+    return i.status === 'mastered' ? `<div class="st">⭐ Learnt it! ${i.hours}h over ${(i.days||[]).length} days. Still one of his favourite things.</div>`
+      : `<div class="st">${(i.days||[]).length ? `${i.hours}h over ${i.days.length} day${i.days.length > 1 ? 's' : ''} · ` : ''}learning list ${dn}/${pl.length}</div>
+         ${pl.length ? `<ul class="plan">${pl.map(p => `<li class="${p.done ? 'done' : ''}">${p.done ? '✓' : '○'} ${esc(p.q)}</li>`).join('')}</ul>` : ''}`; };
+  const card = i => `<div class="hobby"><div class="hh"><b>${esc(i.topic)}</b><span class="st">${i.focus && i.status !== 'mastered' ? '📌 his project · ' : ''}${keen(i.keen)} · ${i.from === 'owner' ? `because you like it` : 'his own idea'}</span></div>
       <div class="bar"><i style="width:${Math.round(i.keen)}%"></i></div>
       ${i.why ? `<div class="st">“${esc(i.why)}”</div>` : ''}
       ${i.notes.length ? `<ul>${i.notes.slice(-5).reverse().map(note).join('')}</ul>` : '<div class="st">Hasn\'t found anything out yet.</div>'}
-      ${i.next ? `<div class="st">Wants to find out next: ${esc(i.next)}</div>` : ''}</div>`;
+      ${prog(i)}</div>`;
   const site = x => `<div class="site"><b>${esc(x.title)}</b> <span class="st">about ${esc(x.topic)} · ${x.versions > 1 ? 'updated ' + x.versions + ' times' : 'new'}</span>
       <button class="ghost" onclick="openSite('${esc(x.url)}')">open</button></div>`;
   el.innerHTML = `<form id="learnform" class="makeform"><input id="learnwhat" placeholder="ask ${esc(S.name)} to look into something…" maxlength="60"><button class="go">look into it</button></form>

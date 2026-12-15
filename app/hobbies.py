@@ -22,10 +22,16 @@ def _slug(s):
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:40] or uuid.uuid4().hex[:6]
 
 
+MIN_SESSIONS, MIN_FACTS = 8, 15   # he doesn't call something "learnt" after an afternoon
+
+
 class Hobbies:
     def __init__(self, path, store, sites_dir):
         self.path, self.store, self.sites = path, store, sites_dir
         self.d = store.read_json(path, None) or {"interests": [], "searches": [], "sites": []}
+        for i in self.d["interests"]:          # older saves
+            i.setdefault("status", "learning"); i.setdefault("plan", []); i.setdefault("sessions", 0)
+            i.setdefault("hours", 0.0); i.setdefault("days", [])
 
     def save(self):
         self.store.write_json(self.path, self.d)
@@ -43,11 +49,38 @@ class Hobbies:
             return i
         topic = topic.strip()[:60]
         i = {"id": uuid.uuid4().hex[:8], "topic": topic[:1].upper() + topic[1:], "why": why.strip()[:200], "from": source,
-             "keen": 35, "started": time.time(), "last": 0, "notes": [], "next": ""}
+             "keen": 40, "started": time.time(), "last": 0, "notes": [], "next": "",
+             "status": "learning", "plan": [], "sessions": 0, "hours": 0.0, "days": []}
         self.d["interests"].append(i)
         self.d["interests"] = self.d["interests"][-30:]
         self.save()
         return i
+
+    def current(self):
+        """The project he's committed to: he sticks with it until he feels he's really learnt it."""
+        learning = [i for i in self.d["interests"] if i["status"] == "learning"]
+        return max(learning, key=lambda i: (i.get("focus", False), i["sessions"], i["keen"]), default=None)
+
+    def focus(self, i):
+        for x in self.d["interests"]:
+            x["focus"] = x is i
+        if i["status"] == "mastered":       # asked about it again: he's happy to dig back in
+            i["status"] = "learning"
+        self.save()
+
+    def next_question(self, i):
+        return next((p["q"] for p in i["plan"] if not p["done"]), None)
+
+    def session(self, i, question, hours):
+        for p in i["plan"]:
+            if p["q"] == question:
+                p["done"] = True
+        i["sessions"] += 1
+        i["hours"] = round(i["hours"] + hours, 1)
+        day = time.strftime("%Y-%m-%d")
+        if day not in i["days"]:
+            i["days"].append(day)
+        self.save()
 
     def learned(self, i, facts, sources, how, next_q=""):
         seen = {n["fact"].strip().lower() for n in i["notes"]}
@@ -64,10 +97,11 @@ class Hobbies:
         self.save()
 
     def fade(self, days=1.0):
-        """Interests he doesn't come back to slowly cool off (never below a little spark)."""
+        """Only hobbies he's finished cool off a little, and never below a fond spark. He doesn't get bored of
+        a project half-way: what he's learning stays exactly as important to him until he's done."""
         for i in self.d["interests"]:
-            if time.time() - max(i["last"], i["started"]) > 3 * 86400:
-                i["keen"] = max(10, i["keen"] - 2 * days)
+            if i["status"] == "mastered" and time.time() - max(i["last"], i["started"]) > 7 * 86400:
+                i["keen"] = max(40, i["keen"] - days)
 
     def top(self, n=4):
         return sorted(self.d["interests"], key=lambda i: -i["keen"])[:n]
@@ -83,10 +117,18 @@ class Hobbies:
         if not tops:
             return ""
         out = ["YOUR HOBBIES AND WHAT YOU'VE LEARNED (you really did look these up):"]
+        cur = self.current()
         for i in tops:
             keen = "obsessed with" if i["keen"] >= 75 else "really into" if i["keen"] >= 50 else "curious about"
             why = f" ({i['why']})" if i["why"] else ""
-            out.append(f"- You're {keen} {i['topic']}{why}.")
+            if i["status"] == "mastered":
+                state = " You feel you've learnt it properly now; it's one of your favourite things to talk about."
+            else:
+                done = sum(p["done"] for p in i["plan"])
+                state = (f" {'It is your big project right now: ' if i is cur else ''}{i['hours']:g} hours over "
+                         f"{len(i['days'])} days so far, {done} of {len(i['plan'])} things on your learning list done"
+                         f"{', next: ' + self.next_question(i) if self.next_question(i) else ''}. You're sticking with it.")
+            out.append(f"- You're {keen} {i['topic']}{why}.{state}")
             for n in i["notes"][-3:]:
                 src = f" [from {n['source']}]" if n["how"] == "web" and n["source"] else " [from memory, not checked]"
                 out.append(f"    · {n['fact']}{src}")
@@ -117,6 +159,49 @@ class Hobbies:
             return None, None
         i = self.find(topic) or self.adopt(topic, str(d.get("why", "")), "owner" if d.get("because_of_owner") else "own")
         return i, q
+
+    async def make_plan(self, brain, i):
+        """What he wants to learn about it, from the basics to the deep end."""
+        prompt = (f"You've decided to really get into {i['topic']} ({i['why']}). You're going to stick with it for "
+                  f"days, until you feel you know it properly. Write your learning list: 8 to 12 things to find out, "
+                  f"from the basics to the deep, detailed stuff. Each one a short search (2-8 words).\n"
+                  f'Reply with JSON only: {{"plan": ["...", "..."]}}')
+        try:
+            d = as_dict(await brain._call(prompt, json_mode=True, max_tokens=400))
+            items = [str(x).strip()[:120] for x in (d.get("plan") or []) if str(x).strip()][:12]
+        except Exception:
+            items = []
+        items = items or [f"what is {i['topic']}", f"history of {i['topic']}", f"how {i['topic']} works",
+                          f"famous {i['topic']}", f"{i['topic']} for beginners", f"interesting facts about {i['topic']}"]
+        i["plan"] += [{"q": q, "done": False} for q in items]
+        self.save()
+
+    async def reflect(self, brain, i):
+        """His list is done. Has he really learnt it, or is there more he wants to know? True if he's finished."""
+        if i["sessions"] < MIN_SESSIONS or len(i["notes"]) < MIN_FACTS:
+            more = [f"more about {i['next']}"] if i.get("next") else []
+        else:
+            facts = "\n".join(f"- {n['fact']}" for n in i["notes"][-25:])
+            prompt = (f"You've spent {i['hours']:g} hours over {len(i['days'])} days learning about {i['topic']}. Here's "
+                      f"what you've learned:\n{facts}\n\nBe honest with yourself: do you genuinely feel you've learnt "
+                      f"everything you wanted to about it? Only say yes if you really have. If not, what else do you "
+                      f"want to find out?\n"
+                      f'Reply with JSON only: {{"finished": true or false, "feeling": "<a few words>", '
+                      f'"more": ["<up to 5 more things to find out, if not finished>"]}}')
+            try:
+                d = as_dict(await brain._call(prompt, json_mode=True, max_tokens=300))
+            except Exception:
+                return False
+            if d.get("finished"):
+                i["status"], i["mastered_at"], i["focus"] = "mastered", time.time(), False
+                i["keen"] = max(i["keen"], 70)
+                self.save()
+                return True
+            more = [str(x).strip()[:120] for x in (d.get("more") or []) if str(x).strip()][:5]
+        more = more or [f"something surprising about {i['topic']}", f"{i['topic']} tips from experts"]
+        i["plan"] += [{"q": q, "done": False} for q in more]
+        self.save()
+        return False
 
     async def study(self, brain, i, question, findings, sources):
         """Turn what he found (or what he remembers) into a few facts in his own words."""

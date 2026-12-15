@@ -38,7 +38,7 @@ ACTIONS = {
     "gaze":   dict(kinds=("window",), dur=90, fx={"fun": 8, "social": 3}, label="looking out of the window"),
     "water":  dict(kinds=("plant",), dur=20, fx={"fun": 5}, label="watering"),
     "draw":   dict(kinds=("desk",), dur=240, fx={"fun": 25, "energy": -3}, label="drawing"),
-    "research": dict(kinds=("desk",), dur=480, fx={"fun": 22, "energy": -3}, label="looking into one of his hobbies"),
+    "research": dict(kinds=("desk",), dur=3600, fx={"fun": 22, "energy": -3}, label="looking into one of his hobbies"),
     "website":  dict(kinds=("desk",), dur=720, fx={"fun": 28, "energy": -6}, label="working on his website"),
     "make":   dict(kinds=("desk",), dur=360, fx={"fun": 30, "energy": -5}, label="making something"),
     "play":   dict(kinds=("toy",), dur=120, fx={"fun": 35, "energy": -6}, label="playing with"),
@@ -142,6 +142,7 @@ class World:
         self.south = False   # southern hemisphere (from the weather's rough location), flips the seasons
         self.season_override = None  # Settings → Display → Season
         self.extra_context = None     # set by main: post, timeline and friends news
+        self.on_remember = None       # set by main: his calendar keeps a line for everything he does
         self.mail_waiting = False    # set by main: there's unread post in the mailbox
 
     # ---------- persistence ----------
@@ -200,6 +201,11 @@ class World:
     def remember(self, text):
         self.s["memories"].append({"t": time.time(), "text": text})
         self.s["memories"] = self.s["memories"][-300:]
+        if self.on_remember:
+            try:
+                self.on_remember(text)
+            except Exception:
+                pass
 
     def say(self, thought):
         if thought:
@@ -310,8 +316,11 @@ class World:
         if a == "mail":
             return self.mail_waiting
         if a == "research":   # his hobbies need his brain; a couple of sessions a day on his own
-            return 8 <= h < 22 and getattr(self, "brain_on", False) and \
-                time.time() - self.s["meta"].get("last_research", 0) > 4 * 3600 / CFG.TIME_SCALE
+            # with a project on the go he goes back to it many times a day (hour-long sessions); without one,
+            # he looks for something new a couple of times a day
+            gap = 1.5 if getattr(self, "hobby_focus", False) else 4
+            return 8 <= h < 23 and getattr(self, "brain_on", False) and \
+                time.time() - self.s["meta"].get("last_research", 0) > gap * 3600 / CFG.TIME_SCALE
         if a == "website":
             return 9 <= h < 21 and getattr(self, "brain_on", False) and getattr(self, "site_ready", False) and \
                 time.time() - self.s["meta"].get("last_website", 0) > 20 * 3600 / CFG.TIME_SCALE
@@ -393,7 +402,7 @@ class World:
                 "read": 20 + (100 - n["fun"]) * (0.6 if opt["desc"].startswith("read a book") else 0.25),
                 "draw": (100 - n["fun"]) * 0.7,
                 "make": 10 + (100 - n["fun"]) * 0.5,
-                "research": 25 + (100 - n["fun"]) * 0.6,
+                "research": (70 if getattr(self, "hobby_focus", False) else 25) + (100 - n["fun"]) * 0.6,
                 "website": 30 + (100 - n["fun"]) * 0.5,
                 "play": (100 - n["fun"]) * 0.9,
                 "gaze": 20 + (100 - n["social"]) * 0.3 + (25 if self.weather and self.weather["code"] >= 51 else 0),
@@ -509,6 +518,7 @@ class World:
             idea = act.get("idea") or random.choice(DRAWING_IDEAS)
             o["meta"].setdefault("drawings", []).append({"t": time.time(), "title": idea})
             self.remember(f"drew {idea}")
+            self.signals.append(("drew", idea))
         elif a in ("research", "website"):
             self.s["meta"]["last_" + a] = time.time()
             self.signals.append((a, act.get("wish")))

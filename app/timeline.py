@@ -48,6 +48,16 @@ class Timeline:
         self.export()
         return p
 
+    def add_picture(self, text, season, room, png_bytes, credit=None, credit_url=None, kind="art"):
+        """A post with a picture he made, or one he found (always credited, and never passed off as his)."""
+        p = self.add(text, season, room, want_photo=False)
+        name = f"{p['id']}.png"
+        (self.photos / name).write_bytes(png_bytes)
+        p.update(photo=name, kind=kind, credit=(credit or "")[:200], credit_url=(credit_url or "")[:300])
+        self.save()
+        self.export()
+        return p
+
     def add_photo(self, pid, jpg_bytes):
         p = next((x for x in self.d["posts"] if x["id"] == pid), None)
         if not p or not p.get("want_photo"):
@@ -76,6 +86,12 @@ class Timeline:
         for p in reversed(self.d["posts"][-400:]):
             when = time.strftime("%a %d %b %Y · %H:%M", time.localtime(p["t"]))
             photo = f'<img class="photo" src="{html.escape(photo_url(p["photo"]))}" alt="">' if p.get("photo") else ""
+            if p.get("credit"):
+                link = (f'<a href="{html.escape(p["credit_url"])}" target="_blank" rel="noopener">{html.escape(p["credit"])}</a>'
+                        if p.get("credit_url", "").startswith("https://") else html.escape(p["credit"]))
+                photo += f'<div class="credit">📷 Not {html.escape(name)}\'s picture: {link}</div>'
+            elif p.get("kind") == "art":
+                photo += f'<div class="credit">🎨 Drawn by {html.escape(name)}</div>'
             posts.append(f'<article><img class="av" src="{avatar}" alt=""><div class="body"><div class="head"><b>{html.escape(name)}</b> '
                          f'<span>@{html.escape(name.lower())}_the_owl · {when}</span></div>'
                          f'<p>{html.escape(p["text"])}</p>{photo}'
@@ -95,6 +111,7 @@ article{{display:flex;gap:12px;padding:14px 18px;border-bottom:1px solid #2e2638
 .av{{width:44px;height:44px;border-radius:50%;background:#7aa7e0;flex:none;image-rendering:pixelated}}
 .body{{flex:1;min-width:0}} .head span{{color:#a99fb8;font-size:13px}} .body p{{margin:4px 0 8px;white-space:pre-wrap}}
 .photo{{width:100%;border-radius:12px;border:1px solid #2e2638;image-rendering:pixelated;display:block}}
+.credit{{font-size:12px;color:#a99fb8;margin-top:4px}} .credit a{{color:#c9b6e8}}
 .meta{{font-size:12px;color:#7d7390;margin-top:6px;text-transform:capitalize}} .empty{{padding:30px 18px;color:#a99fb8}}
 </style></head><body><div class="wrap"><div class="banner"></div><div class="prof"><img src="{avatar}" alt="">
 <h1>{html.escape(name)}</h1><div class="at">@{html.escape(name.lower())}_the_owl</div>
