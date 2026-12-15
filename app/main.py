@@ -107,6 +107,7 @@ async def maybe_post(now, force=False, photo=None):
     if CFG.LLM_ENABLED and brain.connected and topic:
         try:
             text = (await brain._call(
+                f"You're feeling {inner.mood_line()}. "
                 f"Write a short post for your own little social media page (max 200 characters) about just this one "
                 f"thing that happened today: {topic}\nIt's {season}. One or two natural sentences in first person, like a "
                 f"real post: how it felt or a funny detail. Don't list other things. At most one emoji, no hashtags, "

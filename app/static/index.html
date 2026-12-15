@@ -72,6 +72,7 @@
   .showcard .prev { margin:8px 0; text-align:center; } .showcard .prev img { max-width:100%; max-height:150px; image-rendering:pixelated; border-radius:6px; } .showcard audio { width:100%; }
   @keyframes pop { from { transform:translateY(20px) scale(.95); opacity:0 } }
   #showbtn { cursor:pointer; display:grid; place-items:center; }
+  #chatform.picmode #chatin { border-color:var(--acc); }
   .folderbox { border:1px dashed var(--acc); border-radius:8px; padding:8px; margin-bottom:10px; } .folderbox a { color:var(--acc); }
   .feel { margin:4px 0 8px; } .feel span { font-size:13px; } .feel .bar { height:5px; background:rgba(255,255,255,.08); border-radius:3px; margin:3px 0; }
   .feel .bar i { display:block; height:100%; background:#ff9aa8; border-radius:3px; } #p-pip h4 { margin:12px 0 6px; color:var(--acc); } #p-pip > div { font-size:13px; margin:2px 0; }
@@ -1630,10 +1631,14 @@ async function sendPicture(file, caption){
   };
   rd.readAsDataURL(file);
 }
+// after picking a picture: a little caption box in the chat bar (no pop-up dialogs, which the desktop app may block)
+let pendingPic = null;
 document.getElementById('showfile').onchange = e => {
-  const f = e.target.files[0]; if (!f) return;
-  const cap = prompt(`What is it? (optional, but it helps ${S ? S.name : 'Pip'})`, '') ?? '';
-  sendPicture(f, cap); e.target.value = '';
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  pendingPic = f;
+  const inp = document.getElementById('chatin');
+  inp.dataset.was = inp.placeholder; inp.placeholder = `📷 ${f.name}: what is it? (optional, then press say)`; inp.focus();
+  document.getElementById('chatform').classList.add('picmode');
 };
 async function renderScrap(){
   const d = await (await fetch('api/scrapbook')).json(), el = document.getElementById('p-scrap');
@@ -1778,7 +1783,13 @@ document.getElementById('collapse').onclick = () => setCollapsed(true);
 try { if (localStorage.getItem('pip-panel') === 'closed') document.body.classList.add('collapsed'); } catch(e) {}
 document.getElementById('brainpill').onclick = () => openMenu('help');
 document.getElementById('chatform').onsubmit = async e => {
-  e.preventDefault(); const i = document.getElementById('chatin'), text = i.value.trim(); if (!text) return;
+  e.preventDefault(); const i = document.getElementById('chatin'), text = i.value.trim();
+  if (pendingPic){   // a picture waiting for its caption
+    const f = pendingPic; pendingPic = null; i.value = ''; i.placeholder = i.dataset.was || 'say something…';
+    document.getElementById('chatform').classList.remove('picmode');
+    sendPicture(f, text); return;
+  }
+  if (!text) return;
   i.value = ''; i.disabled = true;
   const log = document.getElementById('chatlog');
   log.insertAdjacentHTML('beforeend', `<div class="msg owner">${esc(text)}</div><div class="msg creature" id="typing">…</div>`);
