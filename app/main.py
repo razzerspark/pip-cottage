@@ -183,6 +183,33 @@ async def discord(text):
         print("discord webhook failed:", e)
 
 
+def pip_news_for_friends():
+    """What his friends would have heard about: his big project, his proudest moments, things he's made.
+    Anything about you (your chats, photos you showed him, what you said) stays between you and Pip."""
+    owner = CFG.OWNER_NAME.lower()
+    private = lambda t: owner in t.lower() or any(w in t.lower() for w in ("picture", "photo", "scrapbook", "chat", "showed me"))
+    news = []
+    cur = hobbies.current()
+    if cur:
+        h = cur["hours"]
+        news.append(f"he's deep into a project learning about {cur['topic']} ({h:g} hour{'' if h == 1 else 's'} so far)")
+    week = time.time() - 10 * 86400
+    news += [m["text"] for m in sorted(inner.d["milestones"], key=lambda m: -m["t"]) if m["t"] > week and not private(m["text"])][:3]
+    tunes = [t["title"] for t in (world.s["meta"].get("tunes") or [])][-1:]
+    if tunes:
+        news.append(f"he's learning the ukulele and wrote a tune called \"{tunes[0]}\"")
+    dull = ("snack", "woke up", "went dark", "washed up", "wander", "looked out of the window", "becoming", "to remember")
+    news += [m["text"] for m in world.s["memories"][-12:] if not any(d in m["text"] for d in dull) and not private(m["text"])][-3:]
+    out, seen = [], set()
+    for n in news:      # no repeats: skip anything mostly about something already said
+        words = {w.strip('",.():').lower() for w in n.split() if len(w.strip('",.():')) > 3}
+        if words and len(words & seen) / len(words) > 0.34:
+            continue
+        seen |= words
+        out.append(n)
+    return "; ".join(out[:6]) or "a quiet time at the cottage"
+
+
 async def write_letter(c, kind, place=None):
     """A letter from one of Pip's friends, in their own voice; ready-written ones when there's no brain."""
     season = world.season()[0]
@@ -190,7 +217,7 @@ async def write_letter(c, kind, place=None):
         return fallback_letter(c, season)
     hist = mailbox.history_with(c["id"])
     past = "\n".join(f"- {'you wrote' if l['from'] == c['id'] else 'Pip wrote'}: {l['body'][:220]}" for l in hist) or "- (this is your first letter)"
-    pip_news = "; ".join(m["text"] for m in world.s["memories"][-6:])
+    pip_news = pip_news_for_friends()
     known = (f"\nThe ONLY things you know about yourself (use these, never invent other personal facts): {c.get('details') or c['who']}"
              if c.get("added_by_you") else "")
     system = (f"You are {c['name']}, a character in a cosy, gentle story. {c['who']}"
@@ -199,7 +226,8 @@ async def write_letter(c, kind, place=None):
     what = {"postcard": f"a postcard from a {place.replace('_', ' ')} you're visiting (30-60 words)",
             "card": f"a short seasonal greeting card for the start of {season} (25-50 words)"}.get(kind, "a letter (50-110 words)")
     prompt = (f"Write {what} to Pip. It's {season} where Pip lives.\nYour recent letters together:\n{past}\n"
-              f"What Pip has been up to lately: {pip_news}\n"
+              f"Pip's news lately (from his letters and what you've heard): {pip_news}\n"
+              f"If something there would interest you, respond to it the way you would (one thing, briefly, in character).\n"
               f"Rules: plain text, warm and in character, no lists, carry on naturally from your past letters, "
               f"never mention AI or the real world, sign off as yourself. Write only the letter.")
     try:

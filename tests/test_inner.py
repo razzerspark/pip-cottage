@@ -148,3 +148,12 @@ def test_a_long_life_still_fits_a_small_brains_window():
         assert len(compact) < len(full) * 0.8
         assert "KITCHEN" in compact and "GARDEN" in compact         # still knows his whole home
         assert len(main.brain._surroundings()) <= max(6500, len(compact))
+
+
+def test_friends_hear_his_news_but_not_yours():
+    from app import main
+    with TestClient(app):
+        main.world.remember(f"{main.CFG.OWNER_NAME} showed me a picture for my scrapbook: my cat Pickle")
+        main.inner.keep("the very first tune I wrote, \"Moon Hum\"", "life_event", 80)
+        news = main.pip_news_for_friends()
+        assert "Moon Hum" in news and "Pickle" not in news
