@@ -388,6 +388,8 @@ class World:
                         label = "looking at the frozen pond from the dock"
                     out.append({"id": name, "desc": label + (f" (in the {ROOM_NAMES[room]})" if room else "")})
                 continue
+            if not self.available(name):   # (furniture-based activities have their own rules too: practice before composing...)
+                continue
             for o in self.objs(*a["kinds"]):
                 if name == "eat" and o["meta"].get("food", 0) <= 0:
                     continue

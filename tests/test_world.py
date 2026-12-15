@@ -48,3 +48,17 @@ def test_pip_knows_his_home(tmp_path):
     for thing in ("KITCHEN", "GARDEN", "fridge", "pond", "campfire", "greenhouse", "mailbox", "rug"):
         assert thing in ctx
     assert "Bed" not in ctx and "Desk" not in ctx   # the art has a rug and a side table
+
+
+def test_table_activities_follow_their_own_rules(tmp_path):
+    """Composing needs practice first; research and websites need a brain (they're at the side table, like drawing)."""
+    w = fresh(tmp_path)
+    w.brain_on, w.site_ready = False, False
+    ids = {o["id"].split(":")[0] for o in w.options()}
+    assert not ids & {"compose", "research", "website"}
+    w.s["meta"]["music_skill"] = 40
+    w.brain_on = True
+    ids = {o["id"].split(":")[0] for o in w.options()}
+    from app.config import now_local
+    if 9 <= now_local().hour < 21:
+        assert "compose" in ids and "research" in ids and "website" not in ids
